@@ -18,7 +18,7 @@ import { fileURLToPath } from 'node:url'
 import {
   REGLAGES, GAINS, SORTES, CAUSES, NIVEAU_MIN, NIVEAU_MAX, reserveInitiale,
   nouvellePartie, poser, positionsPossibles, piecesJouables, perdue, bloquee,
-  supprimerPiece, tournerPiece, changerPieces, annulerCoup, choisirBonus, bonusUtiles, piece,
+  supprimerPiece, tournerPiece, tournerLibre, changerPieces, annulerCoup, choisirBonus, bonusUtiles, piece,
   pieceA, indicesEnJeu,
 } from '../src/pose/index.js'
 
@@ -73,12 +73,23 @@ function debloquer(etat) {
     if (sorte === 'changer') return changerPieces(etat)
     if (sorte === 'supprimer') return supprimerPiece(etat, premier)
     if (sorte === 'annuler') return annulerCoup(etat)
+    // Un seul bonus rend la pièce tournable (BS65) : celle qu'on choisit a une autre orientation qui tient.
     for (const i of indicesEnJeu(etat)) {
       const e = tournerPiece(etat, i)
-      if (e) return e
+      if (e && piecesJouables(e).includes(i)) return e
     }
   }
   return null
+}
+
+// Une pièce tournable dont l'orientation ne tient pas se tourne, sans bonus, jusqu'à une qui tient.
+function tournerJusquaPlace(etat) {
+  for (const i of indicesEnJeu(etat)) {
+    for (let n = 0; n < 3 && pieceA(etat, i).tournable && positionsPossibles(etat, i).length === 0 && piecesJouables(etat).includes(i); n++) {
+      etat = tournerLibre(etat, i)
+    }
+  }
+  return etat
 }
 
 // Une partie du robot, rend ses mesures.
@@ -98,6 +109,7 @@ export function jouer({ niveau, graine, poses, reglages = REGLAGES, suivre = nul
       etat = suite
       continue
     }
+    etat = tournerJusquaPlace(etat)
     const coup = meilleurCoup(etat)
     const apres = poser(etat, coup.index, coup.ligne, coup.col)
     if (apres.dernierCoup.points !== coup.points) throw new Error(`score évalué ${coup.points}, joué ${apres.dernierCoup.points}`)

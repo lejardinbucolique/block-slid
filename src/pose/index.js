@@ -50,6 +50,7 @@ export {
   peutUtiliser,
   supprimerPiece,
   tournerPiece,
+  tournerLibre,
   changerPieces,
   changerNiveau,
   annulerCoup,

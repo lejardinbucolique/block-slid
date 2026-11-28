@@ -16,6 +16,7 @@ import {
   depuisTexte,
   poser,
   tournerPiece,
+  tournerLibre,
   changerPieces,
   annulerCoup,
   exporterPartie,
@@ -312,12 +313,13 @@ test('une pièce mélangée pose chaque case de sa couleur', () => {
 })
 
 test('tourner une pièce mélangée : chaque case garde sa couleur en tournant', () => {
-  let e = depuisTexte({ enCours: ['t.0', 'bloc.0', 'bloc.0'], suivantes: ['bloc.0', 'bloc.0', 'bloc.0'], reserve: { tourner: 4 } })
+  let e = depuisTexte({ enCours: ['t.0', 'bloc.0', 'bloc.0'], suivantes: ['bloc.0', 'bloc.0', 'bloc.0'], reserve: { tourner: 1 } })
   e.enCours[0] = { id: 't.0', couleur: 'rouge', couleurs: ['rouge', 'vert', 'bleu', 'jaune'] }
   const avant = e.enCours[0]
   const couleurParPlace = (x) => new Map(piece(x.id).cases.map((c, i) => [`${c.ligne},${c.col}`, x.couleurs[i]]))
   for (let quart = 1; quart <= 4; quart++) {
-    const suivant = tournerPiece(e, 0)
+    // Un bonus rend la pièce tournable, les quarts de tour suivants sont libres (BS65).
+    const suivant = quart === 1 ? tournerPiece(e, 0) : tournerLibre(e, 0)
     const p = e.enCours[0]
     const q = suivant.enCours[0]
     assert.equal(q.couleur, q.couleurs[0])

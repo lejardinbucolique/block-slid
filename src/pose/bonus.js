@@ -11,7 +11,7 @@
 
 // Les quatre sortes de bonus, et ce que chacune fait (moteur.js) :
 //   supprimer  retire une des pièces restantes du tour
-//   tourner    passe une pièce à son orientation suivante
+//   tourner    rend une pièce tournable jusqu'à sa pose : un quart de tour à chaque tape, sans autre bonus (BS65)
 //   changer    remplace les pièces restantes du tour et l'aperçu par un tirage neuf
 //   annuler    rend l'état d'avant la dernière pose
 export const SORTES = Object.freeze(['supprimer', 'tourner', 'changer', 'annuler'])

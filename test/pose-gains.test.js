@@ -31,6 +31,7 @@ import {
   perdue,
   choisirBonus,
   tournerPiece,
+  tournerLibre,
   annulerCoup,
   supprimerPiece,
   changerPieces,
@@ -166,26 +167,31 @@ test('une ligne ou une colonne de moins que le seuil du niveau ne donne pas tour
   }
 })
 
-test('grille entièrement vidée : un gain au choix en attente, puis choisirBonus', () => {
+test('grille entièrement vidée : un bonus au hasard et des points, sans choix (BS64)', () => {
   const e = poser(partie({ rangees: enBas('#########.') }), 0, 9, 9)
   assert.equal(e.dernierCoup.grilleVidee, true)
-  assert.deepEqual(gain(e, 'grilleVidee'), { cause: 'grilleVidee', sorte: AU_CHOIX, ajoute: false })
-  assert.equal(e.choix, 1)
-  assert.deepEqual(e.reserve, reserveVide(), 'rien n\'entre dans la réserve avant le choix')
+  const g = gain(e, 'grilleVidee')
+  assert.ok(SORTES.includes(g.sorte))
+  assert.equal(g.ajoute, true)
+  assert.equal(e.choix, 0)
+  assert.equal(e.reserve[g.sorte], 1)
+  assert.equal(e.dernierCoup.pointsGrilleVidee, GAINS.pointsGrilleVidee[0])
+  assert.equal(e.score, e.dernierCoup.points + GAINS.pointsGrilleVidee[0])
+})
 
-  for (const sorte of SORTES) {
-    const c = choisirBonus(e, sorte)
-    assert.equal(c.choix, 0)
-    assert.equal(c.reserve[sorte], 1)
-    assert.equal(SORTES.filter((s) => c.reserve[s] > 0).length, 1)
-    assert.deepEqual(c.dernierBonus, { sorte: 'choisir', choisie: sorte, ajoute: true })
-  }
-  assert.equal(e.choix, 1, 'l\'état d\'avant n\'est pas modifié')
+test('grille vidée : le bonus évite les sortes pleines, et rien quand toutes le sont (BS64)', () => {
+  const presque = { supprimer: 10, tourner: 10, changer: 9, annuler: 10 }
+  const a = poser(partie({ rangees: enBas('#########.'), reserve: presque }), 0, 9, 9)
+  assert.equal(gain(a, 'grilleVidee').sorte, 'changer')
+  const pleine = { supprimer: 10, tourner: 10, changer: 10, annuler: 10 }
+  const b = poser(partie({ rangees: enBas('#########.'), reserve: pleine }), 0, 9, 9)
+  assert.equal(gain(b, 'grilleVidee'), undefined)
+  assert.equal(b.dernierCoup.pointsGrilleVidee, GAINS.pointsGrilleVidee[0])
 })
 
 test('choisirBonus : refusé sans choix en attente ou pour une sorte inconnue ; le plafond s\'applique', () => {
   assert.equal(choisirBonus(partie(), 'tourner'), null)
-  const e = poser(partie({ rangees: enBas('#########.'), reserve: { ...reserveVide(), tourner: RESERVE_MAX } }), 0, 9, 9)
+  const e = { ...poser(partie({ rangees: enBas('#########.'), reserve: { ...reserveVide(), tourner: RESERVE_MAX } }), 0, 9, 9), choix: 1 }
   assert.equal(choisirBonus(e, 'magie'), null)
   assert.equal(choisirBonus(e, undefined), null)
   const c = choisirBonus(e, 'tourner')
@@ -310,7 +316,7 @@ test('palier : plus loin quand le niveau monte, et chaque niveau avance de son p
 })
 
 test('un gros coup qui franchit deux paliers donne deux bonus', () => {
-  const reglages = { ...REGLAGES, gains: { ...GAINS, palier: 50 } }
+  const reglages = { ...REGLAGES, gains: { ...GAINS, palier: 50, pointsGrilleVidee: 0 } }
   const e = poser(partie({ reglages, rangees: enBas('#########.'), score: 20, palier: 50, defi: { points: 1e9, coups: 1e6, scoreDebut: 20, coupsFaits: 0 } }), 0, 9, 9)
   assert.ok(e.score >= 100 && e.score < 150, `score ${e.score}`)
   const paliers = e.dernierCoup.gains.filter((g) => g.cause === 'palier')
@@ -428,9 +434,9 @@ test('la case surprise tourne avec sa pièce, et quatre quarts de tour la ramèn
   for (const p of CATALOGUE) {
     if (pieceSuivante(p.id) === p.id) continue
     for (const c of p.cases) {
-      let e = partie({ enCours: [{ id: p.id, surprise: { ligne: c.ligne, col: c.col } }, 'bloc.0', 'bloc.0'], reserve: { ...reserveVide(), tourner: 4 } })
+      let e = partie({ enCours: [{ id: p.id, surprise: { ligne: c.ligne, col: c.col } }, 'bloc.0', 'bloc.0'], reserve: { ...reserveVide(), tourner: 1 } })
       for (let i = 0; i < 4; i++) {
-        e = tournerPiece(e, 0)
+        e = i === 0 ? tournerPiece(e, 0) : tournerLibre(e, 0)
         const s = e.enCours[0].surprise
         assert.ok(piece(e.enCours[0].id).cases.some((q) => q.ligne === s.ligne && q.col === s.col), `${p.id} tourne : la surprise reste sur une case de la pièce`)
       }
@@ -488,7 +494,7 @@ test('annuler : un bonus gagné par la pose elle-même ne rend pas gratuit le co
 test('choisir un bonus empêche d\'annuler la pose qui l\'a donné', () => {
   const e = poser(partie({ rangees: enBas('#########.'), reserve: { ...reserveVide(), annuler: 1 } }), 0, 9, 9)
   assert.ok(annulerCoup(e), 'avant le choix, on peut encore annuler')
-  assert.equal(annulerCoup(choisirBonus(e, 'changer')), null)
+  assert.equal(annulerCoup(choisirBonus({ ...e, choix: 1 }, 'changer')), null)
 })
 
 // --- Reproductibilité, hasard à part ----------------------------------------------

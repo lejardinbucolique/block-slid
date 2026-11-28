@@ -31,6 +31,8 @@
 // un nouvel état ou null (refusé : rien ne change, le bonus n'est pas consommé) :
 // supprimerPiece, tournerPiece, changerPieces, annulerCoup. gagnerBonus ajoute un bonus
 // à la réserve ; les conditions qui en gagnent sont ci-dessous (BS43).
+// « Tourner » (BS65) rend la pièce tournable (pièce.tournable) jusqu'à sa pose : tournerLibre la tourne
+// ensuite d'un quart de tour autant de fois qu'on veut, sans autre bonus.
 //
 // Gains (BS43, gains.js) : chaque pose peut rapporter des bonus, rangés dans
 // dernierCoup.gains [{ cause, sorte, ajoute }] et ajoutés à la réserve (plafonnée). Cinq
@@ -69,7 +71,7 @@
 import { REGLAGES } from './reglages.js'
 import { piece, pieceSuivante } from './pieces.js'
 import { NIVEAU_PAR_DEFAUT, NIVEAU_DIFFICILE, NIVEAU_APERCU_JOUABLE, niveauValide, aideDuNiveau, poidsDesPieces } from './niveaux.js'
-import { SORTES, sorteValide, reserveVide, ajouterBonus, retirerBonus, lireReserve } from './bonus.js'
+import { SORTES, sorteValide, reserveVide, ajouterBonus, retirerBonus, lireReserve, RESERVE_MAX } from './bonus.js'
 import { AU_CHOIX, nouveauDefi, compteSurprise, gainsDeCoup, duNiveau } from './gains.js'
 import { LISTE, couleursDepart, couleursSuivantes, couleursDePieces, lireCouleurs } from './couleurs.js'
 import { versMasques } from './masques.js'
@@ -194,12 +196,14 @@ export function poser(etat, index, ligne, col) {
   const multiplicateur = effaces > 0 ? Math.min(e.serie, reglages.plafondSerie) : 1
   const points = multiplicateur *
     (casesPosees.length * reglages.pointsParCase + casesDisparues.length * reglages.pointsParCaseEffacee * effaces)
-  e.score += points
+  const grilleVidee = e.grille.every((r) => r.every((v) => v === null))
+  // La grille vidée rapporte des points en plus (BS64), hors série, comptés pour le défi et le palier.
+  const pointsGrilleVidee = grilleVidee ? duNiveau(reglages.gains.pointsGrilleVidee ?? 0, e.niveau) : 0
+  e.score += points + pointsGrilleVidee
   e.coups += 1
 
   ranger(e, index)
   e.scenario = sansPiece(e.scenario, enMain.id, ligne, col)
-  const grilleVidee = e.grille.every((r) => r.every((v) => v === null))
   const { gains, defiFini, surprise } = gagner(e, enMain, { lignes, colonnes, casesDisparues, ligne, col, grilleVidee })
   e.annulation.gagnes = appliquerGains(e, gains)
   // Une grille vidée change l'entrée des couleurs avant le prochain tirage.
@@ -224,6 +228,7 @@ export function poser(etat, index, ligne, col) {
     colonnes,
     casesDisparues,
     points,
+    pointsGrilleVidee,
     multiplicateur,
     serie: e.serie,
     grilleVidee,
@@ -499,9 +504,19 @@ export function positionsPossibles(etat, index) {
 }
 
 // Les places (index) des pièces qu'on peut poser (main, et aperçu aux niveaux 1 et 2) qui tiennent
-// quelque part.
+// quelque part. Une pièce tournable (BS65) compte si l'une de ses orientations tient : on la tourne autant qu'on veut.
 export function piecesJouables(etat) {
-  return indicesEnJeu(etat).filter((i) => positionsDe(etat, pieceA(etat, i).id, 1).length > 0)
+  return indicesEnJeu(etat).filter((i) => {
+    const x = pieceA(etat, i)
+    return (x.tournable ? orientationsDe(x.id) : [x.id]).some((id) => positionsDe(etat, id, 1).length > 0)
+  })
+}
+
+// Les orientations d'une pièce, la sienne d'abord, chacune une fois.
+function orientationsDe(id) {
+  const ids = [id]
+  for (let suivante = pieceSuivante(id); suivante !== id; suivante = pieceSuivante(suivante)) ids.push(suivante)
+  return ids
 }
 
 // Aucune pièce qu'on peut poser ne tient nulle part.
@@ -562,7 +577,7 @@ export function peutUtiliser(etat, sorte, index) {
   const enMain = pieceA(etat, index)
   switch (sorte) {
     case 'supprimer': return Boolean(enMain)
-    case 'tourner': return Boolean(enMain) && pieceSuivante(enMain.id) !== enMain.id
+    case 'tourner': return Boolean(enMain) && !enMain.tournable && pieceSuivante(enMain.id) !== enMain.id
     case 'changer': return true
     case 'annuler': return etat.annulation !== null
     default: return false
@@ -594,13 +609,33 @@ export function supprimerPiece(etat, index) {
   return e
 }
 
-// Tourner : la pièce passe à son orientation suivante (voir pieceSuivante). Refusé pour
-// une pièce qui n'a qu'une orientation.
+// Tourner (BS65) : un seul bonus rend la pièce tournable, jusqu'à sa pose (ou son retrait) ; elle fait
+// aussitôt un quart de tour (voir pieceSuivante), puis tournerLibre la tourne autant qu'on veut sans autre
+// bonus. Refusé pour une pièce qui n'a qu'une orientation, ou qui est déjà tournable (le bonus serait perdu).
 export function tournerPiece(etat, index) {
   const e = employer(etat, 'tourner', index)
   if (!e) return null
+  pivoter(e, index, true)
+  return e
+}
+
+// Un quart de tour de plus d'une pièce déjà tournable : aucun bonus dépensé. Refusé (null) si la pièce n'est pas
+// tournable. Comme poser et contrairement aux bonus, il laisse l'annulation de la pose d'avant : la pièce y revient telle
+// qu'elle était alors, sans que rien soit perdu.
+export function tournerLibre(etat, index) {
+  const x = pieceA(etat, index)
+  if (!x || !x.tournable || pieceSuivante(x.id) === x.id) return null
+  const e = cloner(etat)
+  e.dernierCoup = null
+  pivoter(e, index, false)
+  return e
+}
+
+// La pièce de la place `index` de `e` (copie) passe à son orientation suivante ; `rendre` la marque tournable.
+function pivoter(e, index, rendre) {
   const avant = pieceA(e, index)
   const tournee = { ...avant, id: pieceSuivante(avant.id) }
+  if (rendre) tournee.tournable = true
   if (avant.couleurs) {
     tournee.couleurs = couleursTournees(avant)
     // La couleur d'une pièce mélangée est celle de sa première case.
@@ -612,8 +647,7 @@ export function tournerPiece(etat, index) {
   ranger(e, index, tournee)
   // Tournée, la pièce n'est plus celle du scénario : sa pose y est retirée, il sera refait à la fin du tour.
   e.scenario = sansPiece(e.scenario, avant.id)
-  e.dernierBonus = { sorte: 'tourner', index, avant: avant.id, apres: tournee.id }
-  return e
+  e.dernierBonus = { sorte: 'tourner', index, avant: avant.id, apres: tournee.id, ...(rendre ? {} : { libre: true }) }
 }
 
 // Changer : les pièces restantes du tour sont retirées et remplacées, aux mêmes places
@@ -694,22 +728,16 @@ export function annulerCoup(etat) {
 
 // Les sortes de bonus de la réserve qui peuvent changer une partie bloquée : supprimer
 // et changer s'il y en a un ; annuler s'il y a un coup à annuler ; tourner si l'une des
-// pièces en main se pose dans une orientation que la réserve de « tourner » permet
-// d'atteindre (un bonus par quart de tour).
+// pièces en main, pas encore tournable, se pose dans une autre orientation (un seul bonus
+// donne toutes les orientations, BS65).
 export function bonusUtiles(etat) {
   return SORTES.filter((sorte) => (sorte === 'tourner' ? tournerUtile(etat) : peutUtiliser(etat, sorte, indicesEnJeu(etat)[0])))
 }
 
 function tournerUtile(etat) {
-  return indicesEnJeu(etat).some((index) => {
+  return etat.reserve.tourner > 0 && indicesEnJeu(etat).some((index) => {
     const x = pieceA(etat, index)
-    let id = x.id
-    for (let i = 0; i < etat.reserve.tourner; i++) {
-      id = pieceSuivante(id)
-      if (id === x.id) return false
-      if (positionsDe(etat, id, 1).length > 0) return true
-    }
-    return false
+    return !x.tournable && orientationsDe(x.id).slice(1).some((id) => positionsDe(etat, id, 1).length > 0)
   })
 }
 
@@ -730,6 +758,15 @@ export const perdue = (etat) => bloquee(etat) && etat.choix === 0 && bonusUtiles
 function gagner(e, enMain, { lignes, colonnes, casesDisparues, ligne, col, grilleVidee }) {
   const g = e.reglages.gains
   const gains = gainsDeCoup({ lignes: lignes.length, colonnes: colonnes.length, grilleVidee }, g, e.niveau)
+  // Grille vidée (BS64) : le bonus est tiré au hasard parmi les sortes pas encore pleines, compte tenu des
+  // gains de ce même coup ; toutes pleines, il n'y en a pas.
+  const auChoix = gains.findIndex((x) => x.sorte === AU_CHOIX)
+  if (auChoix >= 0) {
+    const reserve = gains.reduce((r, x) => ajouterBonus(r, x.sorte), e.reserve)
+    const possibles = SORTES.filter((s) => reserve[s] < RESERVE_MAX)
+    if (possibles.length === 0) gains.splice(auChoix, 1)
+    else gains[auChoix] = { cause: 'grilleVidee', sorte: possibles[Math.floor(aleatoire(e, 'hasardGains') * possibles.length)] }
+  }
 
   // Défi : les points gagnés depuis son début, tous comptés, dans les coups accordés.
   const defi = { ...e.defi, coupsFaits: e.defi.coupsFaits + 1 }
@@ -829,7 +866,7 @@ export function exporterPartie(etat) {
 
 // Les données qu'un instantané et une partie ont en commun : tout, hors niveau et réserve.
 function figerInstantane(x) {
-  const figer = (p) => p && { id: p.id, couleur: p.couleur, ...(p.couleurs && { couleurs: [...p.couleurs] }), ...(p.surprise && { surprise: { ligne: p.surprise.ligne, col: p.surprise.col } }) }
+  const figer = (p) => p && { id: p.id, couleur: p.couleur, ...(p.tournable && { tournable: true }), ...(p.couleurs && { couleurs: [...p.couleurs] }), ...(p.surprise && { surprise: { ligne: p.surprise.ligne, col: p.surprise.col } }) }
   return {
     grille: x.grille.map((r) => [...r]),
     enCours: x.enCours.map(figer),
@@ -907,6 +944,7 @@ function lireInstantane(d, reglages) {
   const lirePiece = (x) => {
     if (!x || typeof x !== 'object' || !piece(x.id) || !couleur(x.couleur)) return undefined
     const lue = { id: x.id, couleur: x.couleur }
+    if (x.tournable === true) lue.tournable = true
     if (x.couleurs !== undefined) {
       const cases = piece(x.id).cases.length
       if (!Array.isArray(x.couleurs) || x.couleurs.length !== cases || !x.couleurs.every(couleur) || x.couleurs[0] !== x.couleur) return undefined
@@ -984,7 +1022,7 @@ export function versTexte(etat) {
 // Un état depuis un dessin de la grille (la rangée i est la ligne i, les rangées
 // absentes sont vides ; tout caractère autre que '.' est une case de cette couleur)
 // et des pièces données par leur id (null : déjà posée) ou par { id, surprise: { ligne,
-// col } } pour une pièce qui porte la case surprise. Sans pièces données, elles sont
+// col }, tournable } pour une pièce qui porte la case surprise ou qu'un bonus a rendue tournable. Sans pièces données, elles sont
 // tirées comme en partie. Défi, palier, surprise (de la grille) et choix se posent à la
 // main pour les essais ; sans eux, ce sont ceux d'une partie qui commence.
 export function depuisTexte({ rangees = [], enCours, suivantes, niveau = NIVEAU_PAR_DEFAUT, graine = 1, reserve = reserveVide(), reglages = REGLAGES, score, defi, palier, surprise, choix }) {
@@ -1001,9 +1039,9 @@ export function depuisTexte({ rangees = [], enCours, suivantes, niveau = NIVEAU_
   })
   const enMain = (donnee) => {
     if (donnee === null) return null
-    const { id, surprise: porte } = typeof donnee === 'string' ? { id: donnee } : donnee
+    const { id, surprise: porte, tournable } = typeof donnee === 'string' ? { id: donnee } : donnee
     if (!piece(id)) throw new RangeError(`pièce inconnue : ${id}`)
-    return { id, couleur: reglages.couleurPiece, ...(porte && { surprise: { ...porte } }) }
+    return { id, couleur: reglages.couleurPiece, ...(tournable && { tournable: true }), ...(porte && { surprise: { ...porte } }) }
   }
   e.enCours = enCours ? enCours.map(enMain) : tirer(e, reglages.piecesParTour)
   e.suivantes = suivantes ? suivantes.map(enMain) : tirer(e, reglages.piecesParTour)

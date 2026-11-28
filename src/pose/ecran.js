@@ -36,6 +36,7 @@ import {
   peutUtiliser,
   supprimerPiece,
   tournerPiece,
+  tournerLibre,
   changerPieces,
   changerNiveau as niveauDeLaPartie,
   annulerCoup,
@@ -95,6 +96,8 @@ const DUREE_EFFACE_STYLE_MS = 260
 // La Laine prend son temps : le fil se faufile, puis la bande se défait maille par maille (BS54).
 const DUREES_LAINE_MS = { allume: 450, efface: 600 }
 const DUREE_POINTS_MS = 1000
+// Une tape sur une pièce tournable (BS65) : le doigt reste dans ce rayon, en px ; au-delà, c'est un glisser.
+const RAYON_TAPE_PX = 10
 const DUREE_ENVOL_MS = 150
 const DUREE_RETOUR_MS = 190
 const DUREE_PULSE_MS = 800
@@ -112,8 +115,8 @@ const BONUS = Object.freeze({
   },
   tourner: {
     nom: 'Tourner',
-    titre: 'Tourner une pièce',
-    consigne: 'Touchez la pièce à tourner',
+    titre: 'Rendre une pièce tournable',
+    consigne: 'Touchez la pièce : elle se tournera à chaque tape jusqu\'à sa pose',
     icone: '<path d="M19 12a7 7 0 1 1-2.1-5"/><path d="M19 4v4h-4"/>',
   },
   changer: {
@@ -306,6 +309,7 @@ export async function demarrerJeu() {
   let etat = partieDepart()
   let visee = null // le bonus « supprimer » ou « tourner » qui attend qu'on touche une pièce
   let glisse = null // la pièce en train d'être tirée
+  let tape = null // une pièce tournable touchée qui ne tient pas telle quelle : tape (elle tourne) ou glisser (elle se secoue)
   let lecture = null // le coup en cours d'affichage : { minuteurs, fin }
   let minuteurFin = null
   let minuteurChoix = null
@@ -593,10 +597,14 @@ export async function demarrerJeu() {
 
   function dessinerAide() {
     let texte = ''
+    let alerte = false
     if (visee) texte = BONUS[visee].consigne
-    else if (bloquee(etat) && !perdue(etat)) texte = 'Aucune pièce ne se pose : utilisez un bonus.'
+    else if (bloquee(etat) && !perdue(etat)) {
+      texte = 'Aucune pièce ne se pose : utilisez un bonus.'
+      alerte = true
+    } else if (indicesEnJeu(etat).some((i) => pieceA(etat, i).tournable)) texte = 'Une pièce marquée se tourne d\'une tape.'
     aideEl.textContent = texte
-    aideEl.classList.toggle('alerte', !visee && texte !== '')
+    aideEl.classList.toggle('alerte', alerte)
   }
 
   // Une pièce de la main ou de l'aperçu, à la taille `taille` (une variable CSS).
@@ -621,7 +629,7 @@ export async function demarrerJeu() {
     return el
   }
 
-  const signature = (x) => (x ? `${x.id}|${x.couleur}|${x.couleurs?.join(',') ?? ''}|${x.surprise ? 's' : ''}` : '')
+  const signature = (x) => (x ? `${x.id}|${x.couleur}|${x.couleurs?.join(',') ?? ''}|${x.surprise ? 's' : ''}|${x.tournable ? 't' : ''}` : '')
 
   // Les pièces de la main et de l'aperçu. Une place dont la pièce n'a pas changé garde son
   // élément (et son animation en cours) ; une pièce nouvelle entre d'un petit saut.
@@ -661,6 +669,7 @@ export async function demarrerJeu() {
         slot.classList.toggle('jouable', nom === 'apercu' && enMain)
         slot.classList.toggle('bloquee', enMain && !jouables.has(place))
         slot.classList.toggle('visable', enMain && visee !== null && peutUtiliser(etat, visee, place))
+        slot.classList.toggle('tournable', enMain && Boolean(x.tournable))
       })
     }
     if (entrees.length > 0) {
@@ -756,7 +765,7 @@ export async function demarrerJeu() {
   }
 
   function debutGlisse(e) {
-    if (glisse) return
+    if (glisse || tape) return
     const slot = e.target.closest?.('.pose-emplacement')
     if (!slot || e.pointerType === 'mouse' && e.button !== 0) return
     if (dialogueOuvert()) return
@@ -770,11 +779,15 @@ export async function demarrerJeu() {
       appliquerSurPiece(visee, index)
       return
     }
-    // Une pièce qui ne tient nulle part ne se tire pas : elle se secoue (et l'aide dit quoi faire).
+    // Une pièce qui ne tient nulle part ne se tire pas : elle se secoue (et l'aide dit quoi faire). Tournable (BS65),
+    // elle attend de savoir si c'est une tape (elle tourne) ou un glisser (elle se secoue).
     if (positionsPossibles(etat, index).length === 0) {
-      slot.classList.remove('refus')
-      void slot.offsetWidth
-      slot.classList.add('refus')
+      if (enMain.tournable) {
+        try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* sans importance */ }
+        tape = { pointeur: e.pointerId, index, slot, zone: e.currentTarget, x: e.clientX, y: e.clientY }
+        return
+      }
+      secouer(slot)
       return
     }
     const source = slot.querySelector('.pose-piece')
@@ -790,7 +803,7 @@ export async function demarrerJeu() {
     try { zone.setPointerCapture(e.pointerId) } catch { /* souris sortie de la fenêtre : sans importance */ }
     // La grille ne bouge pas pendant le glisser : son rectangle se mesure une fois, non à chaque mouvement du doigt
     // (la mesure forçait un recalcul de style de toute la page, aperçu changé ou non).
-    glisse = { pointeur: e.pointerId, index, enMain, slot, fantome, zone, echelle, cle: null, apercu: null, grille: grilleEl.getBoundingClientRect(), ombrePrete: false }
+    glisse = { pointeur: e.pointerId, index, enMain, slot, fantome, zone, echelle, cle: null, apercu: null, grille: grilleEl.getBoundingClientRect(), ombrePrete: false, x: e.clientX, y: e.clientY, bouge: false }
     // L'ombre se prépare à l'image suivante : sa première peinture (des textures par bloc) ne s'ajoute pas à
     // celle de la pièce qui se détache de la main (BS61). Le doigt n'est pas encore sur la grille.
     const g = glisse
@@ -802,8 +815,18 @@ export async function demarrerJeu() {
     mouvementGlisse(e)
   }
 
+  const secouer = (slot) => {
+    slot.classList.remove('refus')
+    void slot.offsetWidth
+    slot.classList.add('refus')
+  }
+
+  // Le doigt est-il resté dans le rayon d'une tape depuis son point de départ ?
+  const resteSurPlace = (depart, e) => Math.hypot(e.clientX - depart.x, e.clientY - depart.y) <= RAYON_TAPE_PX
+
   function mouvementGlisse(e) {
     if (!glisse || e.pointerId !== glisse.pointeur) return
+    if (!glisse.bouge && !resteSurPlace(glisse, e)) glisse.bouge = true
     placerFantome(e)
     const cible = viser(e)
     const cle = cible ? `${cible.ligne},${cible.col}` : null
@@ -815,13 +838,35 @@ export async function demarrerJeu() {
     montrerApercu(glisse.apercu, glisse.enMain)
   }
 
+  // Une tape sur une pièce tournable : un quart de tour de plus, sans bonus (BS65).
+  function tournerLibrement(index) {
+    const suivant = tournerLibre(etat, index)
+    if (suivant) appliquerEtat(suivant)
+  }
+
   function finGlisse(e) {
+    if (tape && e.pointerId === tape.pointeur) {
+      const t = tape
+      tape = null
+      try { t.zone.releasePointerCapture(e.pointerId) } catch { /* déjà relâché */ }
+      if (resteSurPlace(t, e)) tournerLibrement(t.index)
+      else secouer(t.slot)
+      return
+    }
     if (!glisse || e.pointerId !== glisse.pointeur) return
     const g = glisse
     const cible = viser(e)
     try { g.zone.releasePointerCapture(e.pointerId) } catch { /* déjà relâché */ }
     glisse = null
     clearTimeout(g.minuteurVol)
+    // Le doigt n'a pas bougé : c'est une tape. Priorité au glisser tant qu'il a bougé ; sinon la pièce tournable tourne.
+    if (!g.bouge && g.enMain.tournable) {
+      effacerApercu()
+      g.fantome.remove()
+      g.slot.classList.remove('leve')
+      tournerLibrement(g.index)
+      return
+    }
     const p = piece(g.enMain.id)
     const apercu = cible ? apercuCoup(etat.grille, p.cases, cible.ligne, cible.col) : null
     if (!apercu?.valide) {
@@ -862,6 +907,7 @@ export async function demarrerJeu() {
   }
 
   function annulerGlisse(e) {
+    if (tape && e.pointerId === tape.pointeur) tape = null
     if (!glisse || e.pointerId !== glisse.pointeur) return
     const g = glisse
     glisse = null
@@ -1014,6 +1060,7 @@ export async function demarrerJeu() {
   // Ce que le coup rapporte, après ses animations : bonus gagnés, défi, case surprise.
   function apresCoup(avant, coup) {
     const messages = []
+    if (coup.pointsGrilleVidee > 0) messages.push(`${TEXTE_CAUSE.grilleVidee} : +${fmt(coup.pointsGrilleVidee)} points`)
     for (const gain of coup.gains) {
       if (gain.sorte === AU_CHOIX) {
         messages.push(`${TEXTE_CAUSE[gain.cause]} : un bonus au choix`)
@@ -1179,6 +1226,7 @@ export async function demarrerJeu() {
       glisse.slot.classList.remove('leve')
       glisse = null
     }
+    tape = null
     visee = null
     fin.hidden = true
     choix.hidden = true

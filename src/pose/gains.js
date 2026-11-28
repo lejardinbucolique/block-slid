@@ -10,7 +10,8 @@
 // Six manières, une sorte de bonus gagnée par condition :
 //   lignes      3 à 5 lignes (ou colonnes) d'un seul coup       -> annuler
 //   croisement  2 à 3 lignes ET 2 à 3 colonnes d'un seul coup   -> tourner
-//   grilleVidee la grille entièrement vidée                      -> un bonus AU CHOIX
+//   grilleVidee la grille entièrement vidée                      -> un bonus au hasard, parmi les
+//               sortes pas encore pleines (aucun si toutes le sont), et des points (BS64)
 //   defi        « X points en N coups »                          -> supprimer
 //   palier      tous les `palier` points de la partie            -> changer
 //   surprise    effacer la case surprise avant que son compte à rebours tombe à zéro
@@ -74,6 +75,11 @@ export const GAINS = Object.freeze({
   // Palier de score : un changer tous les `palier` points de la partie en cours (un gros
   // coup qui en franchit deux en donne deux), par niveau (BS57) : plus loin quand le niveau
   // monte, de 30 000 au niveau 1 à 75 000 au niveau 10. Le robot n'en atteint aucun en 400 poses.
+  // Points de la grille vidée (BS64), par niveau, ajoutés au score du coup avant le défi et le palier :
+  // une grille vidée vaut à peu près un défi et demi au niveau 1 (1 000 points), davantage quand elle
+  // se fait rare, jusqu'à 4 000 au niveau 10. À retoucher en jouant.
+  pointsGrilleVidee: [1000, 1200, 1400, 1600, 1800, 2200, 2600, 3000, 3500, 4000],
+
   palier: [30000, 35000, 40000, 45000, 50000, 55000, 60000, 65000, 70000, 75000],
 
   // Case surprise : `frequence` est la chance qu'une pièce tirée en porte une (si aucune
@@ -97,7 +103,8 @@ export function nouveauDefi(niveau, score, gains = GAINS) {
 export const compteSurprise = (niveau, gains = GAINS) => duNiveau(gains.surprise.compte, niveau)
 
 // Les gains que le seul coup mérite, hors défi, palier et surprise (qui dépendent de
-// l'état) : [{ cause, sorte }], `sorte` valant AU_CHOIX pour la grille vidée.
+// l'état) : [{ cause, sorte }], `sorte` valant AU_CHOIX pour la grille vidée : le moteur la
+// tire au hasard (BS64), le joueur ne choisit plus.
 export function gainsDeCoup({ lignes, colonnes, grilleVidee }, gains = GAINS, niveau = 1) {
   const rendus = []
   const pourAnnuler = duNiveau(gains.lignesPourAnnuler, niveau)

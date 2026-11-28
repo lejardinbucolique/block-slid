@@ -549,6 +549,25 @@
 @keyframes pose-refus { 25%, 75% { transform: translateX(-5px); } 50% { transform: translateX(5px); } }
 #pose .pose-emplacement.entre .pose-piece { animation: pose-entre .3s ease-out; }
 @keyframes pose-entre { 0% { transform: scale(.4); opacity: 0; } 70% { transform: scale(1.1); } 100% { transform: none; opacity: 1; } }
+/* Une pièce rendue tournable (BS65) le montre : une pastille ↻ au coin, jusqu'à sa pose. */
+#pose .pose-emplacement.tournable { position: relative; }
+#pose .pose-emplacement.tournable::after {
+  content: "\21BB";
+  position: absolute;
+  top: 2px;
+  right: 2px;
+  width: 1.5em;
+  height: 1.5em;
+  display: grid;
+  place-items: center;
+  border-radius: 50%;
+  font-size: 13px;
+  line-height: 1;
+  color: #fff;
+  background: rgba(0, 0, 0, .55);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, .5);
+  pointer-events: none;
+}
 #pose .pose-emplacement.tourne .pose-piece { animation: pose-tourne .32s ease-out; }
 @keyframes pose-tourne { 0% { transform: rotate(-90deg) scale(.7); opacity: .3; } 100% { transform: none; opacity: 1; } }
 

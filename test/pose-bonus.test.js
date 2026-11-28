@@ -24,6 +24,7 @@ import {
   peutUtiliser,
   supprimerPiece,
   tournerPiece,
+  tournerLibre,
   changerPieces,
   annulerCoup,
   bonusUtiles,
@@ -192,11 +193,11 @@ test('tourner : la pièce passe à son orientation suivante, en gardant sa coule
   assert.equal(f.reserve.tourner, 4)
   assert.deepEqual(f.dernierBonus, { sorte: 'tourner', index: 0, avant: 'barre3.0', apres: 'barre3.1' })
   assert.equal(e.enCours[0].id, 'barre3.0')
-  // Quatre quarts de tour ramènent le coin à lui-même.
-  let g = e
-  for (let i = 0; i < 4; i++) g = tournerPiece(g, 1)
+  // Un seul bonus : les quarts de tour suivants sont libres, quatre ramènent le coin à lui-même.
+  let g = tournerPiece(e, 1)
+  for (let i = 0; i < 3; i++) g = tournerLibre(g, 1)
   assert.equal(g.enCours[1].id, 'coin.0')
-  assert.equal(g.reserve.tourner, 1)
+  assert.equal(g.reserve.tourner, 4)
   // La pièce tournée se pose dans sa nouvelle orientation, qui n'a pas la même emprise.
   assert.equal(poser(e, 0, 8, 0).enCours[0], null)
   assert.equal(poser(f, 0, 8, 0), null)
@@ -213,6 +214,65 @@ test('tourner : refusé sans consommer pour une pièce qui n\'a qu\'une orientat
   const sans = depuisTexte({ enCours: ['barre3.0', 'coin.0', 'bloc.0'], reserve: avec({ supprimer: 3 }) })
   assert.equal(tournerPiece(sans, 0), null)
   assert.equal(peutUtiliser(sans, 'tourner', 0), false)
+})
+
+test('tourner : la pièce reste tournable à chaque tape, sans dépenser un autre bonus (BS65)', () => {
+  const e = depuisTexte({ enCours: ['barre3.0', 'coin.0', 'bloc.0'], reserve: avec({ tourner: 2 }) })
+  assert.equal(e.enCours[0].tournable, undefined)
+  assert.equal(tournerLibre(e, 0), null, 'pas tournable tant que le bonus n\'a pas servi')
+  const f = tournerPiece(e, 0)
+  assert.equal(f.enCours[0].tournable, true)
+  assert.equal(f.reserve.tourner, 1)
+  assert.equal(f.enCours[1].tournable, undefined, 'les autres pièces ne le deviennent pas')
+  // Déjà tournable : le bonus ne sert pas une deuxième fois.
+  assert.equal(peutUtiliser(f, 'tourner', 0), false)
+  assert.equal(tournerPiece(f, 0), null)
+  assert.equal(peutUtiliser(f, 'tourner', 1), true)
+  // Autant de tapes qu'on veut : la réserve ne bouge plus.
+  let g = f
+  const vus = []
+  for (let i = 0; i < 9; i++) {
+    g = tournerLibre(g, 0)
+    vus.push(g.enCours[0].id)
+    assert.equal(g.enCours[0].tournable, true)
+    assert.equal(g.enCours[0].couleur, e.enCours[0].couleur)
+  }
+  assert.deepEqual(vus.slice(0, 4), ['barre3.0', 'barre3.1', 'barre3.0', 'barre3.1'])
+  assert.deepEqual(g.reserve, f.reserve)
+  assert.deepEqual(g.dernierBonus, { sorte: 'tourner', index: 0, avant: 'barre3.1', apres: 'barre3.0', libre: true })
+  assert.equal(f.enCours[0].id, 'barre3.1', 'l\'état d\'avant ne bouge pas')
+  // Une pièce à une seule orientation ne se tourne pas.
+  assert.equal(tournerLibre(depuisTexte({ enCours: [{ id: 'bloc.0', tournable: true }, null, null] }), 0), null)
+  assert.equal(tournerLibre(e, 2 + 4), null, 'ni une place vide')
+})
+
+test('tourner : la pièce tournable se pose, puis son état ne passe pas à la suivante ; annuler la lui rend telle qu\'elle était', () => {
+  const e = depuisTexte({ enCours: ['barre3.0', 'bloc.0', 'bloc.0'], reserve: avec({ tourner: 1, annuler: 1 }) })
+  const t = tournerLibre(tournerPiece(e, 0), 0)
+  assert.equal(t.enCours[0].id, 'barre3.0')
+  // L'annulation de la pose d'avant n'est pas retirée par un quart de tour libre.
+  const posee = poser(t, 1, 0, 0)
+  const apres = tournerLibre(posee, 0)
+  assert.ok(apres.annulation)
+  assert.equal(apres.enCours[0].id, 'barre3.1')
+  // La pièce posée disparaît de la main : plus de marque.
+  const finie = poser(apres, 0, 0, 1)
+  assert.equal(finie.enCours[0], null)
+  // Annuler la pose rend la pièce à la main avec sa marque (rien n'est perdu).
+  const retour = annulerCoup(gagnerBonus(finie, 'annuler'))
+  assert.equal(retour.enCours[0].tournable, true)
+  assert.equal(retour.enCours[0].id, 'barre3.1')
+  // Retirée, changée ou posée : la pièce neuve n'est jamais tournable.
+  assert.equal(supprimerPiece(gagnerBonus(t, 'supprimer'), 0).enCours[0], null)
+  assert.ok(changerPieces(gagnerBonus(t, 'changer')).enCours.every((x) => !x.tournable))
+})
+
+test('tourner : une pièce tournable se garde avec la partie', () => {
+  const e = tournerPiece(depuisTexte({ enCours: ['barre3.0', 'coin.0', 'bloc.0'], reserve: avec({ tourner: 1 }) }), 0)
+  const lue = importerPartie(JSON.parse(JSON.stringify(exporterPartie(e))))
+  assert.equal(lue.enCours[0].tournable, true)
+  assert.equal(lue.enCours[1].tournable, undefined)
+  assert.equal(lue.enCours[0].id, 'barre3.1')
 })
 
 // --- Changer les pièces -----------------------------------------------------------
@@ -320,7 +380,7 @@ test('annuler : rend l\'état exact d\'avant la pose (score, série, pièces, ap
   const premier = poser(e, 0, 9, 9)
   assert.equal(premier.score, 101)
   const second = poser(premier, 1, 8, 9)
-  assert.equal(second.score, 101 + 202)
+  assert.equal(second.score, 101 + 202 + second.dernierCoup.pointsGrilleVidee)
   assert.equal(second.serie, 2)
 
   const f = annulerCoup(second)
@@ -332,7 +392,7 @@ test('annuler : rend l\'état exact d\'avant la pose (score, série, pièces, ap
   assert.equal(f.dernierCoup, null)
   assert.deepEqual(f.dernierBonus, { sorte: 'annuler' })
   // L'état d'avant n'a pas bougé.
-  assert.equal(second.score, 303)
+  assert.equal(second.score, 303 + second.dernierCoup.pointsGrilleVidee)
 
   // Rejouer le même coup donne le même résultat.
   const rejoue = poser(f, 1, 8, 9)
@@ -433,7 +493,7 @@ test('fin de partie : tant qu\'un bonus qui peut aider existe, la partie continu
   assert.equal(sansBonus.dernierCoup.perdue, true)
 })
 
-test('fin de partie : tourner aide seulement si une orientation atteignable d\'une pièce se pose', () => {
+test('fin de partie : tourner aide seulement si une autre orientation d\'une pièce se pose, un bonus suffit (BS65)', () => {
   // Une colonne libre : la barre debout y entre, pas la barre couchée.
   const colonne = Array.from({ length: 10 }, () => '.#########')
   const couchee = depuisTexte({ rangees: colonne, enCours: ['barre3.0', null, null], reserve: avec({ tourner: 1 }), niveau: 3 })
@@ -446,15 +506,26 @@ test('fin de partie : tourner aide seulement si une orientation atteignable d\'u
   // Une pièce qui n'a qu'une orientation ne profite pas du bonus.
   const carre = depuisTexte({ rangees: colonne, enCours: ['carre3.0', null, null], reserve: avec({ tourner: 4 }), niveau: 3 })
   assert.equal(perdue(carre), true)
-  // Une orientation à deux quarts de tour : il faut deux bonus pour l'atteindre.
+  // Une orientation à deux quarts de tour : un seul bonus suffit, la pièce se tourne ensuite autant qu'il faut.
   const demi = piece(pieceSuivante(pieceSuivante('coin.0')))
   const libres = demi.cases.map((c) => `${c.ligne},${c.col}`)
   const rangees = Array.from({ length: 10 }, (_, l) => [...'##########'].map((_, k) => (libres.includes(`${l},${k}`) ? '.' : '#')).join(''))
   const deux = (n) => depuisTexte({ rangees, enCours: ['coin.0', null, null], reserve: avec({ tourner: n }), niveau: 3 })
-  assert.equal(bloquee(deux(1)), true)
-  assert.equal(perdue(deux(1)), true)
-  assert.equal(perdue(deux(2)), false)
+  assert.equal(bloquee(deux(0)), true)
+  assert.equal(perdue(deux(0)), true)
+  assert.equal(perdue(deux(1)), false)
   assert.equal(perdue(deux(9)), false)
+  // Rendue tournable, la pièce n'est plus bloquée : une orientation tient, sans autre bonus.
+  const rendue = tournerPiece(deux(1), 0)
+  assert.equal(rendue.reserve.tourner, 0)
+  assert.equal(bloquee(rendue), false)
+  assert.equal(perdue(rendue), false)
+  assert.deepEqual(piecesJouables(rendue), [0])
+  assert.deepEqual(bonusUtiles(rendue), [])
+  // Tournable mais aucune orientation ne tient : bloquée, et un autre « tourner » n'y change rien.
+  const sansPlace = depuisTexte({ rangees: DAMIER, enCours: [{ id: 'carre2.0', tournable: true }, null, null], reserve: avec({ tourner: 3 }), niveau: 3 })
+  assert.equal(bloquee(sansPlace), true)
+  assert.equal(perdue(sansPlace), true)
 })
 
 test('fin de partie : le joueur sort du blocage par les bonus, ou perd quand ils sont épuisés', () => {

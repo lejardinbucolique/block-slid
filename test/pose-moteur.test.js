@@ -124,7 +124,7 @@ test('score : une barre de 4 qui compl√®te une ligne rapporte 104, 208 en deuxi√
   assert.equal(versTexte(un)[9], VIDE)
   const deux = poser(un, 1, 8, 6)
   assert.deepEqual([deux.dernierCoup.points, deux.dernierCoup.serie, deux.dernierCoup.multiplicateur], [208, 2, 2])
-  assert.equal(deux.score, 312)
+  assert.equal(deux.score, 312 + deux.dernierCoup.pointsGrilleVidee)
   assert.equal(deux.dernierCoup.grilleVidee, true)
 })
 
