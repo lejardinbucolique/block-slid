@@ -18,6 +18,9 @@ import {
 import { tirageGaranti, mainBesoins, mainPosable } from '../src/pose/tirage-garanti.js'
 import { suite } from './pose-verificateur.js'
 
+// Le tirage d'avant le scénario (BS63), qui reste le repli : le besoin de BS62 se vérifie sans scénario.
+const ANCIEN = { ...REGLAGES, scenario: null }
+
 const H = REGLAGES.lignes
 const L = REGLAGES.colonnes
 
@@ -153,6 +156,7 @@ test('le moteur : une main qui efface mais manque un besoin que le catalogue com
     suivantes: ['barre3.1', 'barre5.0', 'barre5.0'],
     niveau: 1,
     graine: 5,
+    reglages: ANCIEN,
   })
   const apres = poser(e, 0, 0, 0)
   assert.equal(apres.dernierCoup.nouveauTour, true)

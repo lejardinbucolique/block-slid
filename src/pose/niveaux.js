@@ -55,10 +55,48 @@ export const HOSTILITES = Object.freeze([0, 0, 0, 0, 0, 0.2, 0.4, 0.6, 0.8, 1])
 // RANGS : parmi les candidats du tirage, du plus large (0) au plus serré (1), celui qu'on garde.
 export const RANGS = Object.freeze([0, 0.08, 0.2, 0.3, 0.5, 0.75, 0.8, 0.91, 0.96, 1])
 
+// Le scénario (BS63, scenario.js) : à tous les niveaux, le tirage imagine une suite de pièces qui vide la grille, et les
+// mains en sont les pièces. Ce qui change d'un niveau à l'autre, à caler ensemble par la mesure (tools/progression-pose.js,
+// pertes du robot glouton qui ne connaît pas le scénario) ; chaque table monte d'un niveau au suivant sans jamais baisser
+// (un test le vérifie), sauf TAILLES, qui repart des grosses pièces simples du niveau 1 :
+//
+// COUVERTURES : la longueur du scénario, la part de la grille qu'il faut remplir de pièces avant de la vider (au moins ce
+// qu'il faut pour vider la grille du moment) : courte et évidente au niveau 1 (environ trois mains), la grille entière puis
+// la moitié d'une autre au niveau 10 (environ huit mains). Au-dessus de 1, d'autres lignes se complètent sur la grille vidée.
+export const COUVERTURES = Object.freeze([0.36, 0.4, 0.45, 0.5, 0.6, 0.8, 0.9, 1, 1.25, 1.5])
+// ETALEMENTS : de 0 (les lignes se complètent l'une après l'autre, vite) à 1 (les pièces arrivent mêlées, rien ne
+// s'efface avant la fin), de quoi rendre le scénario difficile à deviner.
+export const ETALEMENTS = Object.freeze([0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8, 1])
+// PIEGES : la fragilité (de 0 à 1, voir tirage-garanti.js : fragilite) du scénario gardé parmi ceux qu'on construit : la part
+// des parties d'essai où un joueur qui ne suit pas le scénario se bloque sur ce qu'il voit (la main, puis l'aperçu). Nulle
+// aux niveaux faciles, de plus en plus piégeuse ensuite, au plus haut que les candidats permettent au niveau 10.
+export const PIEGES = Object.freeze([0, 0, 0, 0, 0, 0.12, 0.25, 0.4, 0.6, 1])
+// GLOUTONS : la chance que le scénario gardé soit un piège pour le joueur glouton, qui pose chaque pièce pour le plus de points
+// puis le plus de contact (le robot de tools/simulateur-pose.js) : sur ce qu'il voit, il se bloque. Nulle aux niveaux faciles, sûre
+// au niveau 10 (quand un tel scénario se trouve parmi ceux qu'on construit, voir RECHERCHES).
+export const GLOUTONS = Object.freeze([0, 0, 0, 0, 0, 0.2, 0.35, 0.5, 0.8, 1])
+// TAILLES : à quel point le pavage préfère les grosses pièces (le poids d'une pièce est multiplié par sa taille puissance
+// ce nombre) : des pièces simples et grandes aux niveaux faciles, des blocs lourds à placer aux niveaux difficiles.
+export const TAILLES = Object.freeze([1.5, 1.4, 1.2, 1.05, 0.75, 1.5, 2, 2.5, 3, 3.5])
+// GROS : à quel point les grosses pièces d'une phase arrivent d'abord (0 : l'ordre n'en tient pas compte) : elles demandent
+// de la place, un joueur qui n'a pas gardé un grand espace libre s'y bloque.
+export const GROS = Object.freeze([0, 0, 0, 0, 0, 0.5, 1, 1.5, 1.5, 2])
+// RECHERCHES : l'effort de la recherche du scénario piégeux, [pavages, ordres] : combien de pavages de la grille on construit
+// et dans combien d'ordres d'arrivée chacun, autant de candidats dont on mesure la fragilité. Un seul candidat suffit tant
+// que PIEGES est nul.
+export const RECHERCHES = Object.freeze([[2, 2], [2, 2], [2, 2], [2, 2], [2, 2], [2, 3], [2, 3], [3, 4], [3, 4], [3, 4]].map(Object.freeze))
+
 const duNiveau = (table, niveau) => table[Math.min(Math.max(niveau, NIVEAU_MIN), NIVEAU_MAX) - NIVEAU_MIN]
 export const aideDuNiveau = (niveau) => duNiveau(AIDES, niveau)
 export const hostiliteDuNiveau = (niveau) => duNiveau(HOSTILITES, niveau)
 export const rangDuNiveau = (niveau) => duNiveau(RANGS, niveau)
+export const couvertureDuNiveau = (niveau) => duNiveau(COUVERTURES, niveau)
+export const piegeDuNiveau = (niveau) => duNiveau(PIEGES, niveau)
+export const etalementDuNiveau = (niveau) => duNiveau(ETALEMENTS, niveau)
+export const gloutonDuNiveau = (niveau) => duNiveau(GLOUTONS, niveau)
+export const grosDuNiveau = (niveau) => duNiveau(GROS, niveau)
+export const tailleDuNiveau = (niveau) => duNiveau(TAILLES, niveau)
+export const rechercheDuNiveau = (niveau) => duNiveau(RECHERCHES, niveau)
 
 export const niveauValide = (n) => Number.isInteger(n) && n >= NIVEAU_MIN && n <= NIVEAU_MAX
 

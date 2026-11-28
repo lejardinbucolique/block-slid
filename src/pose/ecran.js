@@ -12,6 +12,7 @@
 
 import {
   REGLAGES,
+  REGLAGES_EN_JEU,
   PALETTE,
   SORTES,
   RESERVE_MAX,
@@ -40,6 +41,8 @@ import {
   annulerCoup,
   exporterPartie,
   importerPartie,
+  requeteScenario,
+  accepterScenario,
   apercuCoup,
   casesElevees,
   caseVisee,
@@ -47,6 +50,7 @@ import {
   sensEffacement,
   tailleCellule,
 } from './index.js'
+import { creerFond } from './fond.js'
 import { JEU_BLOCK_POSE, JEUX } from '../jeux.js'
 import {
   NIVEAUX_VIBRATION,
@@ -319,10 +323,10 @@ export async function demarrerJeu() {
   // La partie gardée se reprend telle quelle, sauf si elle est perdue ou illisible (autre
   // version du jeu) : alors une nouvelle partie commence, avec la réserve et le niveau du joueur.
   function partieDepart() {
-    const reprise = importerPartie(partiePoseGardee())
+    const reprise = importerPartie(partiePoseGardee(), REGLAGES_EN_JEU)
     // Le niveau réglé vaut pour la partie reprise (BS55) : une partie gardée avant ce réglage reprend le curseur.
     if (reprise && !perdue(reprise)) return niveauDeLaPartie(reprise, niveau) ?? reprise
-    return nouvellePartie({ niveau, reserve: reserveDuJoueur() })
+    return nouvellePartie({ niveau, reserve: reserveDuJoueur(), reglages: REGLAGES_EN_JEU })
   }
 
   // Garde la partie et la réserve sur l'appareil, après chaque changement d'état, sans attendre
@@ -331,6 +335,39 @@ export async function demarrerJeu() {
     garderReservePose(etat.reserve)
     if (perdue(etat)) oublierPartiePose()
     else garderPartiePose(exporterPartie(etat))
+    planifierPlusTard()
+  }
+
+  // Le scénario en sous-marin (BS63) : quand la pose du joueur a écarté la partie du scénario (il ne vide plus la grille),
+  // un fil de travail en cherche un autre pendant que le joueur joue, loin de l'écran ; la partie le prend quand il arrive,
+  // avant la fin du tour s'il se peut. Sans fil de travail, ou s'il n'est pas prêt, le tirage de fin de tour cherche seul, à
+  // effort réduit. La demande part après le geste (jamais dans le relâchement du doigt, BS59 et BS61).
+  const planificateur = creerFond()
+  let demandeEnVol = null
+  let minuteurFond = null
+  function planifierPlusTard() {
+    clearTimeout(minuteurFond)
+    minuteurFond = setTimeout(planifierEnFond, 0)
+  }
+  function planifierEnFond() {
+    minuteurFond = null
+    if (!planificateur.disponible() || perdue(etat)) return
+    const requete = requeteScenario(etat)
+    if (!requete) return
+    const cle = JSON.stringify(requete)
+    if (cle === demandeEnVol) return
+    demandeEnVol = cle
+    planificateur.demander(requete).then((plan) => {
+      if (demandeEnVol === cle) demandeEnVol = null
+      const suivant = accepterScenario(etat, requete, plan)
+      if (suivant === etat) return
+      etat = suivant
+      garderPartie()
+    })
+  }
+  // Garde la partie seule (le scénario d'un état qui n'a pas changé d'ailleurs).
+  function garderPartie() {
+    if (!perdue(etat)) garderPartiePose(exporterPartie(etat))
   }
 
   // --- Construction des éléments fixes ----------------------------------------------------
@@ -1150,7 +1187,7 @@ export async function demarrerJeu() {
     effets.replaceChildren()
     effacerApercu()
     // La partie neuve prend le niveau réglé et la réserve du joueur, telle qu'elle est maintenant.
-    etat = nouvellePartie({ niveau, reserve: etat.reserve })
+    etat = nouvellePartie({ niveau, reserve: etat.reserve, reglages: REGLAGES_EN_JEU })
     premierAffichage = true
     signatures = { main: [], apercu: [] }
     garder()

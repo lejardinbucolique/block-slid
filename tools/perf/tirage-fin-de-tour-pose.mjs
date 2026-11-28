@@ -3,16 +3,19 @@
 // Rapporte, par niveau : le nombre de renouvellements, le temps moyen, le médian, le 95e centile, le pire cas,
 // la part des renouvellements où le filet remplace la main, et une empreinte de tout ce qui a été tiré
 // (même graine, mêmes pièces : l'empreinte ne doit pas changer quand on optimise).
-// Usage : [ESSAIS=3] node tirage-fin-de-tour-pose.mjs [niveaux=1,2] [parties=40] [poses=300]
+// BS63 : le tirage de fin de tour est le scénario (src/pose/scenario.js) ; EN_JEU=1 le mesure avec les réglages de l'appareil
+// (REGLAGES_EN_JEU, recherche réduite), sans EN_JEU avec la recherche entière des essais.
+// Usage : [ESSAIS=3] [EN_JEU=1] node tirage-fin-de-tour-pose.mjs [niveaux=1,2] [parties=40] [poses=300]
 import { createHash } from 'node:crypto'
 import { performance } from 'node:perf_hooks'
-import { REGLAGES, nouvellePartie, poser, reserveInitiale, bloquee, choisirBonus } from '../../src/pose/index.js'
+import { REGLAGES, REGLAGES_EN_JEU, nouvellePartie, poser, reserveInitiale, bloquee, choisirBonus } from '../../src/pose/index.js'
 import { meilleurCoup } from '../simulateur-pose.js'
 
 const niveaux = (process.argv[2] ?? '1,2').split(',').map(Number)
 const PARTIES = Number(process.argv[3] ?? 40)
 const POSES = Number(process.argv[4] ?? 300)
 const ESSAIS = Number(process.env.ESSAIS ?? 3)
+const REGLAGES_MESURES = process.env.EN_JEU ? REGLAGES_EN_JEU : REGLAGES
 
 const ids = (liste) => liste.map((x) => (x ? x.id : '-')).join('+')
 const pct = (t, p) => t[Math.min(t.length - 1, Math.floor(t.length * p))]
@@ -22,7 +25,7 @@ for (const niveau of niveaux) {
   let remplacees = 0
   const h = createHash('sha256')
   for (let i = 0; i < PARTIES; i++) {
-    let etat = nouvellePartie({ niveau, graine: 1000 * niveau + i + 1, reserve: reserveInitiale(), reglages: REGLAGES })
+    let etat = nouvellePartie({ niveau, graine: 1000 * niveau + i + 1, reserve: reserveInitiale(), reglages: REGLAGES_MESURES })
     h.update(`${ids(etat.enCours)}|${ids(etat.suivantes)};`)
     for (let n = 0; n < POSES; n++) {
       while (etat.choix > 0) etat = choisirBonus(etat, 'changer')

@@ -2,6 +2,7 @@
 // Pour essayer d'autres valeurs : nouvellePartie({ reglages: { ...REGLAGES, plafondSerie: 8 } }).
 
 import { tirageGaranti, mainPosable, mainEfface, mainBesoins } from './tirage-garanti.js'
+import { planifier } from './scenario.js'
 import { GAINS } from './gains.js'
 
 // Multiplicateur le plus haut d'une série de coups qui effacent : le deuxième
@@ -41,4 +42,16 @@ export const REGLAGES = Object.freeze({
   // Les besoins des niveaux faciles (BS62, moteur.js) : la main qui arrive termine-t-elle les lignes et
   // colonnes presque pleines autant qu'une main le pourrait ? Sans cette fonction, aucun contrôle.
   mainBesoins,
+  // Le scénario (BS63, scenario.js) : le tirage imagine une suite de pièces qui vide la grille, et les mains en
+  // sont les pièces, trois par trois. Sans cette fonction, le tirage garanti ci-dessus donne seul les pièces.
+  scenario: planifier,
+})
+
+// Les réglages de la partie sur l'appareil (BS63) : le scénario du tirage de fin de tour se cherche à effort réduit, de
+// quoi répondre vite sur un appareil lent ; le gros de la recherche (les pièges des niveaux difficiles) se fait pendant que
+// le joueur joue, dans un fil à part (fond.js), et le scénario ainsi refait est donné à la partie quand il arrive.
+export const EFFORT_EN_JEU = 0.3
+export const REGLAGES_EN_JEU = Object.freeze({
+  ...REGLAGES,
+  scenario: (contexte) => planifier({ ...contexte, effort: EFFORT_EN_JEU }),
 })

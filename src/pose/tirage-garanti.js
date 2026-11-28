@@ -57,6 +57,7 @@
 
 import { piece, CATALOGUE } from './pieces.js'
 import { poidsDesPieces, aideDuNiveau, hostiliteDuNiveau, rangDuNiveau } from './niveaux.js'
+import { infos, versMasques, tientEn, rang, nombreDeBits, poserEn } from './masques.js'
 
 // Candidats construits par tirage : du plus large au plus serré, on en garde un.
 export const CANDIDATS = 6
@@ -111,38 +112,7 @@ export const HOSTILE = 12
 export const HOSTILE_ETROIT = 2
 export const HOSTILE_FRAGILE = 10
 
-// --- Pièces et grille en masques de bits --------------------------------------
-// Une rangée de la grille est un entier dont le bit c vaut 1 si la colonne c est
-// occupée ; une pièce est, par rangée, le masque de ses cases (bit c : colonne c).
-
-const INFOS = new Map()
-function infos(id) {
-  let i = INFOS.get(id)
-  if (!i) {
-    const p = piece(id)
-    const lignes = Array(p.hauteur).fill(0)
-    for (const c of p.cases) lignes[c.ligne] |= 1 << c.col
-    const dans = new Set(p.cases.map((c) => `${c.ligne},${c.col}`))
-    const bords = []
-    for (const c of p.cases) {
-      for (const [dl, dk] of [[-1, 0], [1, 0], [0, -1], [0, 1]]) {
-        if (!dans.has(`${c.ligne + dl},${c.col + dk}`)) bords.push({ ligne: c.ligne + dl, col: c.col + dk })
-      }
-    }
-    const colonnes = Array(p.largeur).fill(0)
-    for (const c of p.cases) colonnes[c.col] |= 1 << c.ligne
-    i = { id, lignes, colonnes, hauteur: p.hauteur, largeur: p.largeur, bords }
-    INFOS.set(id, i)
-  }
-  return i
-}
-
-const versMasques = (grille) => grille.map((r) => r.reduce((m, v, c) => (v !== null ? m | (1 << c) : m), 0))
-
-const tientEn = (rangees, p, l, k) => {
-  for (let r = 0; r < p.hauteur; r++) if (rangees[l + r] & (p.lignes[r] << k)) return false
-  return true
-}
+// --- Pièces et grille en masques de bits : voir masques.js -------------------------
 
 // Tables de pose (BS61), qui évitent d'essayer les places une à une. Pour un masque de rangée de pièce m
 // et une rangée de grille `occupee` : `place[occupee]` a pour bit k « m décalé de k tient dans cette rangée »,
@@ -203,30 +173,6 @@ function placesEnL(rangees, t, hauteurPiece, l, libres) {
   return place
 }
 
-const rang = (bit) => 31 - Math.clz32(bit)
-const nombreDeBits = (x) => {
-  let n = 0
-  for (; x !== 0; x &= x - 1) n++
-  return n
-}
-
-// La grille après la pose de p en (l, k) et l'effacement des lignes et colonnes
-// pleines, toutes en même temps.
-function poserEn(rangees, p, l, k, plein) {
-  const n = rangees.slice()
-  for (let r = 0; r < p.hauteur; r++) n[l + r] |= p.lignes[r] << k
-  let colonnes = plein
-  let lignePleine = false
-  for (const r of n) {
-    colonnes &= r
-    if (r === plein) lignePleine = true
-  }
-  if (colonnes !== 0 || lignePleine) {
-    for (let i = 0; i < n.length; i++) n[i] = n[i] === plein ? 0 : n[i] & ~colonnes
-  }
-  return n
-}
-
 // Toutes les places (l * largeur de grille + k) où p tient.
 function places(rangees, p, hauteur, largeur) {
   const liste = []
@@ -239,7 +185,7 @@ function places(rangees, p, hauteur, largeur) {
 // Ce qui manque à chaque rangée et à chaque colonne de la grille (une colonne en bits de rangées) :
 // une pièce qui tient efface une rangée si elle y comble tout ce qui manque, de même pour une
 // colonne. La grille n'a pas de ligne ni de colonne pleine (le jeu les efface aussitôt).
-function manques(rangees, plein) {
+export function manques(rangees, plein) {
   const colonnes = []
   for (let c = 0; (plein >> c) !== 0; c++) {
     let m = 0
@@ -250,7 +196,7 @@ function manques(rangees, plein) {
 }
 
 // Les lignes et colonnes que p, qui tient en (l, k), effacerait.
-function effacements(manque, p, l, k) {
+export function effacements(manque, p, l, k) {
   let n = 0
   for (let r = 0; r < p.hauteur; r++) if (p.lignes[r] << k === manque.lignes[l + r]) n++
   for (let c = 0; c < p.largeur; c++) if (p.colonnes[c] << l === manque.colonnes[k + c]) n++
@@ -601,10 +547,10 @@ function lieuxDe(entree, id, dim) {
 // part des parties d'essai (ESSAIS_FRAGILITE, moitié en posant là où ça efface le plus, moitié
 // en posant au hasard, l'ordre des pièces tiré au hasard) où une pièce au moins ne tient plus
 // quand son tour vient, à partir de la grille de départ du candidat.
-function fragilite(depart, ids, dim, aleatoire) {
+export function fragilite(depart, ids, dim, aleatoire, essais = ESSAIS_FRAGILITE) {
   const { hauteur, largeur, plein } = dim
   let ratees = 0
-  for (let essai = 0; essai < ESSAIS_FRAGILITE; essai++) {
+  for (let essai = 0; essai < essais; essai++) {
     const avide = essai % 2 === 0
     let grille = depart
     let restantes = ids.map(infos)
@@ -636,7 +582,7 @@ function fragilite(depart, ids, dim, aleatoire) {
       restantes = restantes.filter((_, j) => j !== i)
     }
   }
-  return ratees / ESSAIS_FRAGILITE
+  return ratees / essais
 }
 
 // La pièce tient-elle quelque part sur cette grille ?

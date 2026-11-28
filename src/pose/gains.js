@@ -52,21 +52,23 @@ export const GAINS = Object.freeze({
   // centaines, si bien qu'un défi demande d'enchaîner des lignes.
   // BS57 : la part de défis réussis baisse d'un niveau au suivant, du niveau 1 (environ 9 % pour le
   // robot glouton, soit un bonus de défi toutes les cent poses) au niveau 10 (environ 1,5 %). Les
-  // points sont calés par tools/calage-defis-pose.js d'après ce que le robot marque en huit coups :
-  // il en marque plus aux niveaux 1 et 2 (le tirage lui donne souvent des pièces qui effacent) qu'aux
-  // niveaux suivants, où sa marque est à peu près la même, si bien que les seuils baissent du niveau 1
-  // au niveau 3 avant de remonter. Un joueur qui prépare ses coups fera mieux : à retoucher en jouant.
+  // points sont calés par tools/calage-defis-pose.js d'après ce que le robot marque en huit coups.
+  // BS63 : avec le scénario, le robot marque peu aux niveaux 1 à 5 (les pièces qui prolongent les
+  // lignes ne les finissent pas tout de suite) et de plus en plus ensuite (les scénarios longs
+  // des niveaux difficiles se finissent en gros coups), si bien que les seuils sont à peu près
+  // les mêmes aux niveaux 1 à 5 puis montent jusqu'au niveau 10. Un joueur qui prépare ses coups
+  // fera mieux : à retoucher en jouant.
   defis: Object.freeze([
-    [1360, 8],
-    [1250, 8],
-    [1050, 8],
-    [1050, 8],
-    [1050, 8],
+    [740, 8],
+    [745, 8],
+    [735, 8],
+    [735, 8],
+    [735, 8],
     [1060, 8],
-    [1060, 8],
-    [1220, 8],
-    [1260, 8],
-    [1350, 8],
+    [1235, 8],
+    [1480, 8],
+    [1650, 8],
+    [1700, 8],
   ].map(Object.freeze)),
 
   // Palier de score : un changer tous les `palier` points de la partie en cours (un gros

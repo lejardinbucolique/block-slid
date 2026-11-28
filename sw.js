@@ -1,6 +1,6 @@
 // Service worker : précache du socle, puis la page s'ouvre sans réseau.
 // Changer VERSION à chaque modification des fichiers listés ci-dessous.
-const VERSION = "block-slid-v54";
+const VERSION = "block-slid-v55";
 const FICHIERS = [
   "./",
   "index.html",
@@ -19,6 +19,10 @@ const FICHIERS = [
   "src/pose/niveaux.js",
   "src/pose/tirage.js",
   "src/pose/tirage-garanti.js",
+  "src/pose/masques.js",
+  "src/pose/scenario.js",
+  "src/pose/fond.js",
+  "src/pose/planificateur-fond.js",
   "src/pose/couleurs.js",
   "src/pose/bonus.js",
   "src/pose/gains.js",

@@ -259,7 +259,7 @@ test('le tirage est remplaçable : il reçoit niveau, grille et pièces en main'
     vus.push({ niveau: ctx.niveau, nombre: ctx.nombre, enCours: ctx.enCours, occupees: ctx.grille.flat().filter(Boolean).length })
     return ['carre2.0', 'carre2.0', 'carre2.0']
   }
-  const e = nouvellePartie({ graine: 3, niveau: 6, reglages: { ...REGLAGES, tirage } })
+  const e = nouvellePartie({ graine: 3, niveau: 6, reglages: { ...REGLAGES, scenario: null, tirage } })
   assert.deepEqual(ids(e.enCours), ['carre2.0', 'carre2.0', 'carre2.0'])
   const f = poser(poser(poser(e, 0, 0, 0), 1, 0, 2), 2, 0, 4)
   assert.deepEqual(ids(f.enCours), ['carre2.0', 'carre2.0', 'carre2.0'])
@@ -268,7 +268,7 @@ test('le tirage est remplaçable : il reçoit niveau, grille et pièces en main'
     { niveau: 6, nombre: 3, enCours: ['carre2.0', 'carre2.0', 'carre2.0'], occupees: 0 },
     { niveau: 6, nombre: 3, enCours: ['carre2.0', 'carre2.0', 'carre2.0'], occupees: 12 },
   ])
-  const mauvais = { ...REGLAGES, tirage: () => ['pas-une-piece', 'bloc.0', 'bloc.0'] }
+  const mauvais = { ...REGLAGES, scenario: null, tirage: () => ['pas-une-piece', 'bloc.0', 'bloc.0'] }
   assert.throws(() => nouvellePartie({ graine: 1, reglages: mauvais }))
 })
 

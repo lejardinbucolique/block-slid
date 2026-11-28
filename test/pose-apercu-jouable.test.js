@@ -172,7 +172,7 @@ test('bonus : supprimer et tourner visent aussi une pièce de l\'aperçu quand i
 
 test('changer : l\'aperçu entamé reste entamé, seules les pièces restantes sont tirées de nouveau', () => {
   const appels = []
-  const reglages = { ...REGLAGES, tirage: (ctx) => { appels.push({ nombre: ctx.nombre, enCours: ctx.enCours }); return Array(ctx.nombre).fill('barre2.0') } }
+  const reglages = { ...REGLAGES, scenario: null, tirage: (ctx) => { appels.push({ nombre: ctx.nombre, enCours: ctx.enCours }); return Array(ctx.nombre).fill('barre2.0') } }
   const e = depuisTexte({ niveau: 1, enCours: ['carre2.0', null, 't.0'], suivantes: ['bloc.0', null, 'bloc.0'], reserve: avec({ changer: 1 }), reglages })
   const f = changerPieces(e)
   assert.deepEqual(ids(f.enCours), ['barre2.0', null, 'barre2.0'])

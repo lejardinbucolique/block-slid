@@ -30,6 +30,9 @@ import {
 import { tirageGaranti, mainPosable, mainEfface } from '../src/pose/tirage-garanti.js'
 import { suite, poserV, grilleDe } from './pose-verificateur.js'
 
+// Le tirage d'avant le scénario (BS63), qui reste le repli : les garanties de BS51, BS55 et BS62 se vérifient sans scénario.
+const ANCIEN = { ...REGLAGES, scenario: null }
+
 const H = REGLAGES.lignes
 const L = REGLAGES.colonnes
 const FACILES = Array.from({ length: NIVEAU_DIFFICILE - NIVEAU_MIN }, (_, i) => NIVEAU_MIN + i)
@@ -231,6 +234,7 @@ test("la garantie d'effacement dans le moteur : au niveau 1, la main qui arrive 
     suivantes: ['barre5.0', 'barre5.0', 'barre5.0'],
     niveau: 1,
     graine: 5,
+    reglages: ANCIEN,
   })
   // Le bloc posé loin de la rangée : rien n'est effacé, la grille reste la même.
   const apres = poser(e, 0, 0, 0)
@@ -308,7 +312,7 @@ test("changerNiveau : vaut tout de suite, sans toucher aux pièces en main ni à
 })
 
 test('changerNiveau : les tirages suivants et le défi suivant suivent le nouveau niveau', () => {
-  const depart = depuisTexte({ rangees: RANGEES_DEUX_MANQUANTES, enCours: ['bloc.0', null, null], suivantes: ['barre5.0', 'barre5.0', 'barre5.0'], niveau: 10, graine: 5 })
+  const depart = depuisTexte({ rangees: RANGEES_DEUX_MANQUANTES, enCours: ['bloc.0', null, null], suivantes: ['barre5.0', 'barre5.0', 'barre5.0'], niveau: 10, graine: 5, reglages: ANCIEN })
   const facile = changerNiveau(depart, 1)
   const apres = poser(facile, 0, 0, 0)
   assert.equal(apres.niveau, 1)
@@ -355,7 +359,7 @@ test('le tirage d\'aide : les pièces tirées aux niveaux 1 à 5 sont celles de 
 // Relevés lors de BS57 (tables de difficulté, tirage hostile) : un changement du tirage des niveaux
 // difficiles doit être voulu, puis les valeurs de AVANT recalées ici.
 function empreinte(niveau, graine) {
-  let e = nouvellePartie({ graine, niveau })
+  let e = nouvellePartie({ graine, niveau, reglages: ANCIEN })
   const vus = []
   for (let n = 0; n < 150 && piecesJouables(e).length > 0; n++) {
     if (e.dernierCoup === null || e.dernierCoup.nouveauTour) vus.push(e.enCours.map((x) => x.id).join('+'), e.suivantes.map((x) => x.id).join('+'))

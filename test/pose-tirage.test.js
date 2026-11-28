@@ -27,6 +27,9 @@ import { tirerGaranti, tirageGaranti, CANDIDATS } from '../src/pose/tirage-garan
 import { poserV, suite, grilleDe } from './pose-verificateur.js'
 
 const NIVEAUX = Array.from({ length: NIVEAU_MAX - NIVEAU_MIN + 1 }, (_, i) => NIVEAU_MIN + i)
+// Le tirage d'avant le scénario (BS63), qui reste le repli : sa répartition des pièces se mesure sans scénario.
+const ANCIEN = { ...REGLAGES, scenario: null }
+
 const H = REGLAGES.lignes
 const L = REGLAGES.colonnes
 
@@ -63,7 +66,7 @@ function etatsDeParties(niveau, parties, coupsMax, graine) {
   const alea = generateur(graine)
   const etats = []
   for (let p = 0; p < parties; p++) {
-    let e = nouvellePartie({ graine: graine * 100 + p, niveau })
+    let e = nouvellePartie({ graine: graine * 100 + p, niveau, reglages: ANCIEN })
     etats.push(e)
     for (let i = 0; i < coupsMax && !bloquee(e); i++) {
       const jouables = piecesJouables(e)
@@ -375,7 +378,7 @@ test('même graine, même grille, même niveau : même tirage', () => {
 test('une partie est rejouable : même graine, mêmes poses, mêmes pièces ; la graine reste dans l\'état', () => {
   const jouer = () => {
     const alea = generateur(4)
-    let e = nouvellePartie({ graine: 99, niveau: 8 })
+    let e = nouvellePartie({ graine: 99, niveau: 5 })
     const vus = []
     for (let i = 0; i < 90 && !bloquee(e); i++) {
       vus.push(e.enCours.map((x) => x && x.id).join(), e.suivantes.map((x) => x.id).join())
@@ -389,11 +392,12 @@ test('une partie est rejouable : même graine, mêmes poses, mêmes pièces ; la
   }
   const a = jouer()
   assert.deepEqual(a, jouer())
+  // Un joueur au hasard dure longtemps aux niveaux faciles ; aux difficiles le scénario le piège en quelques poses.
   assert.ok(a.vus.length > 30)
-  assert.notEqual(nouvellePartie({ graine: 99, niveau: 8 }).hasard, 99)
+  assert.notEqual(nouvellePartie({ graine: 99, niveau: 5 }).hasard, 99)
   assert.notDeepEqual(
-    nouvellePartie({ graine: 1, niveau: 8 }).enCours.map((x) => x.id).concat(nouvellePartie({ graine: 2, niveau: 8 }).enCours.map((x) => x.id)).slice(0, 3),
-    nouvellePartie({ graine: 2, niveau: 8 }).enCours.map((x) => x.id),
+    nouvellePartie({ graine: 1, niveau: 5 }).enCours.map((x) => x.id).concat(nouvellePartie({ graine: 2, niveau: 5 }).enCours.map((x) => x.id)).slice(0, 3),
+    nouvellePartie({ graine: 2, niveau: 5 }).enCours.map((x) => x.id),
   )
 })
 

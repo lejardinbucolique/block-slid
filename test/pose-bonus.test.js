@@ -240,7 +240,7 @@ test('changer : à mi-tour, seules les pièces restantes sont remplacées, aux m
     appels.push({ nombre: ctx.nombre, enCours: ctx.enCours })
     return Array(ctx.nombre).fill('barre2.0')
   }
-  const reglages = { ...REGLAGES, tirage }
+  const reglages = { ...REGLAGES, scenario: null, tirage }
   const e = depuisTexte({ enCours: ['carre2.0', null, 't.0'], suivantes: ['bloc.0', 'bloc.0', 'bloc.0'], reserve: avec({ changer: 1 }), reglages })
   const f = changerPieces(e)
   assert.deepEqual(ids(f.enCours), ['barre2.0', null, 'barre2.0'])
@@ -251,7 +251,7 @@ test('changer : à mi-tour, seules les pièces restantes sont remplacées, aux m
     { nombre: 3, enCours: ['barre2.0', 'barre2.0'] },
   ])
   // Un tirage qui rend le mauvais nombre de pièces est refusé.
-  const faux = { ...REGLAGES, tirage: () => ['bloc.0', 'bloc.0', 'bloc.0'] }
+  const faux = { ...REGLAGES, scenario: null, tirage: () => ['bloc.0', 'bloc.0', 'bloc.0'] }
   const g = depuisTexte({ enCours: ['carre2.0', null, 't.0'], suivantes: ['bloc.0', 'bloc.0', 'bloc.0'], reserve: avec({ changer: 1 }), reglages: faux })
   assert.throws(() => changerPieces(g))
 })

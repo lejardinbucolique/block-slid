@@ -507,12 +507,14 @@ function partieJouee(graine, options = {}) {
 }
 
 test('reproductible : même graine, mêmes coups, mêmes gains (la sorte d\'une surprise gagnée y compris)', () => {
-  const a = partieJouee(82)
-  const b = partieJouee(82)
+  // Une graine dont la partie d'essai gagne quelque chose (le scénario, BS63, fait varier lesquelles).
+  const graine = Array.from({ length: 80 }, (_, i) => 82 + i).find((g) => partieJouee(g).trace.some((t) => t !== ''))
+  assert.ok(graine !== undefined, 'une partie d\'essai gagne bien quelque chose')
+  const a = partieJouee(graine)
+  const b = partieJouee(graine)
   assert.deepEqual(exporterPartie(a.e), exporterPartie(b.e))
   assert.deepEqual(a.trace, b.trace)
-  assert.notDeepEqual(exporterPartie(partieJouee(83).e), exporterPartie(a.e))
-  assert.ok(a.trace.some((t) => t !== ''), 'la partie d\'essai gagne bien quelque chose')
+  assert.notDeepEqual(exporterPartie(partieJouee(graine + 1).e), exporterPartie(a.e))
 })
 
 test('les gains ont leur propre hasard : le tirage des pièces ne change pas, avec ou sans surprise', () => {

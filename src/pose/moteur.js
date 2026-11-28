@@ -51,6 +51,17 @@
 // tour, la couleur de chaque pièce ou de chaque case) a sa propre suite, etat.hasardCouleurs :
 // les pièces tirées ne dépendent jamais de l'avancement des couleurs.
 //
+// Scénario (BS63, scenario.js) : le tirage imagine une suite de poses qui vide la grille (etat.scenario =
+// { suite, visibles }) : ses `visibles` premières poses sont celles des pièces en main et dans l'aperçu qui ne
+// sont pas encore posées (leur place dans le témoin), le reste est ce qu'il faut tirer ensuite, trois pièces
+// par trois. Quand une main finit, l'aperçu qui arrive est la main, et le nouvel aperçu est la suite du
+// scénario, tant que ses poses, rejouées sur la grille réelle, la vident encore (videApres) ; sinon le
+// scénario est refait depuis la grille réelle, avec la main pour pièces imposées, en reprenant les places
+// du témoin d'avant (les conseils). Sans reglages.scenario, ou quand il ne trouve rien, le tirage garanti
+// (tirage-garanti.js) donne les pièces comme avant (et la partie n'a plus de scénario). Le scénario se garde avec la
+// partie (exporterPartie) ; sans lui, ou s'il ne tient plus, il se refait à la fin du tour. En sous-marin (requeteScenario,
+// accepterScenario), l'écran le fait refaire pendant que le joueur joue, dans un fil à part (fond.js).
+//
 // Fin de partie : bloquee(etat) dit seulement qu'aucune pièce en main ne tient nulle
 // part, et piecesJouables(etat) lesquelles tiennent. La partie n'est perdue
 // (perdue(etat)) que si, en plus, aucun bonus de la réserve ne peut changer cela.
@@ -61,6 +72,8 @@ import { NIVEAU_PAR_DEFAUT, NIVEAU_DIFFICILE, NIVEAU_APERCU_JOUABLE, niveauValid
 import { SORTES, sorteValide, reserveVide, ajouterBonus, retirerBonus, lireReserve } from './bonus.js'
 import { AU_CHOIX, nouveauDefi, compteSurprise, gainsDeCoup, duNiveau } from './gains.js'
 import { LISTE, couleursDepart, couleursSuivantes, couleursDePieces, lireCouleurs } from './couleurs.js'
+import { versMasques } from './masques.js'
+import { videApres } from './scenario.js'
 
 // Le niveau est un réglage de la partie, qui peut changer en cours de route (changerNiveau) :
 // un niveau illisible retombe sur le niveau 1.
@@ -71,8 +84,10 @@ export function nouvellePartie({ graine = Date.now(), niveau = NIVEAU_PAR_DEFAUT
   if (!lue) throw new TypeError(`réserve de bonus illisible : ${JSON.stringify(reserve)}`)
   const etat = etatVide(reglages, graine, niveau)
   etat.reserve = lue
-  etat.enCours = tirer(etat, reglages.piecesParTour)
-  etat.suivantes = tirer(etat, reglages.piecesParTour)
+  const n = reglages.piecesParTour
+  const neuves = planNeuf(etat, n, n)
+  etat.enCours = neuves ? habiller(etat, neuves.main) : tirer(etat, n)
+  etat.suivantes = neuves ? habiller(etat, neuves.apercu) : tirer(etat, n)
   return etat
 }
 
@@ -106,6 +121,8 @@ function etatVide(reglages, graine, niveauDemande) {
     palier: duNiveau(reglages.gains.palier, niveau),
     surprise: null,
     choix: 0,
+    // Le scénario en cours { suite, visibles } (voir plus haut), ou null.
+    scenario: null,
     // L'état d'avant la dernière pose, pour annulerCoup ; null s'il n'y a rien à annuler.
     annulation: null,
     dernierCoup: null,
@@ -181,6 +198,7 @@ export function poser(etat, index, ligne, col) {
   e.coups += 1
 
   ranger(e, index)
+  e.scenario = sansPiece(e.scenario, enMain.id, ligne, col)
   const grilleVidee = e.grille.every((r) => r.every((v) => v === null))
   const { gains, defiFini, surprise } = gagner(e, enMain, { lignes, colonnes, casesDisparues, ligne, col, grilleVidee })
   e.annulation.gagnes = appliquerGains(e, gains)
@@ -241,6 +259,20 @@ export function poser(etat, index, ligne, col) {
 function finDeTour(e) {
   if (!e.enCours.every((x) => x === null)) return false
   e.enCours = e.suivantes
+  if (typeof e.reglages.scenario === 'function' && distribuerParScenario(e)) {
+    e.tours += 1
+    return true
+  }
+  // Le scénario ne trouve rien : le tirage garanti, et plus de scénario d'avant, qui ne tient plus.
+  e.scenario = null
+  distribuerParLeTirage(e)
+  e.tours += 1
+  return true
+}
+
+// Le tirage d'avant le scénario (BS51, BS55, BS62) : la main qui arrive est l'aperçu, remplacée au besoin, et un
+// aperçu se tire sur la grille réelle.
+function distribuerParLeTirage(e) {
   const vide = e.enCours.every((x) => x === null)
   const impossible = !vide && mainImpossible(e)
   const sansEffacement = !vide && !impossible && (mainSansEffacement(e) || mainSansBesoin(e))
@@ -253,7 +285,151 @@ function finDeTour(e) {
     }
   }
   e.suivantes = tirer(e, e.reglages.piecesParTour)
-  e.tours += 1
+}
+
+// --- Le scénario (BS63) ---
+
+const dimDe = (e) => ({ hauteur: e.reglages.lignes, largeur: e.reglages.colonnes, plein: (1 << e.reglages.colonnes) - 1 })
+
+// Le scénario une fois la pièce `id` posée (en (l, k) si on le dit) : sa pose est retirée des poses visibles, celle
+// qui a la même place, à défaut la première de la même pièce. null s'il n'y a pas de scénario, ou plus de pose de
+// cette pièce (le scénario ne tient plus).
+function sansPiece(scenario, id, l, k) {
+  if (!scenario) return null
+  const { suite, visibles } = scenario
+  let i = -1
+  for (let j = 0; j < visibles; j++) {
+    if (suite[j].id !== id) continue
+    if (suite[j].l === l && suite[j].k === k) { i = j; break }
+    if (i < 0) i = j
+  }
+  if (i < 0) return null
+  return { suite: [...suite.slice(0, i), ...suite.slice(i + 1)], visibles: visibles - 1 }
+}
+
+// Un scénario neuf depuis la grille réelle, sans pièce imposée : les `nMain` premières pièces sont la main et les
+// `nApercu` suivantes l'aperçu (leurs identifiants). Le scénario est posé dans e.scenario. null (et
+// e.scenario inchangé) si le scénario ne trouve rien : le tirage garanti prend le relais.
+function planNeuf(e, nMain, nApercu) {
+  const { scenario } = e.reglages
+  if (typeof scenario !== 'function') return null
+  const plan = scenario({ grille: e.grille.map((r) => [...r]), niveau: e.niveau, fixes: [], aleatoire: () => aleatoire(e), besoin: nMain + nApercu })
+  if (!plan || plan.impossible) return null
+  const ids = plan.suite.slice(0, nMain + nApercu).map((x) => x.id)
+  e.scenario = { suite: plan.suite, visibles: nMain + nApercu }
+  return { main: ids.slice(0, nMain), apercu: ids.slice(nMain) }
+}
+
+// Les identifiants de ce qui reste à poser en main et dans l'aperçu.
+const visiblesDe = (e) => [...e.enCours, ...e.suivantes].filter(Boolean).map((x) => x.id)
+const memesIds = (a, b) => a.length === b.length && [...a].sort().join() === [...b].sort().join()
+
+// Le scénario tient-il : ses poses visibles sont celles des pièces à poser (par défaut la main et l'aperçu), et rejouées
+// sur la grille réelle elles la vident encore ?
+function scenarioTient(e, visibles = visiblesDe(e)) {
+  const sc = e.scenario
+  if (!sc) return false
+  return sc.visibles === visibles.length && memesIds(sc.suite.slice(0, sc.visibles).map((x) => x.id), visibles) &&
+    videApres(versMasques(e.grille), sc.suite, dimDe(e))
+}
+
+// Un scénario à refaire en fond (BS63), pendant que le joueur joue : la demande à faire à reglages.scenario (ou à son
+// équivalent dans un fil à part), ou null s'il n'y a rien à faire (pas de scénario dans les réglages, ou il tient encore).
+// Le joueur a posé une pièce ailleurs que le témoin : le scénario d'avant ne vide plus la grille, et la main qui finira
+// ce tour demandera le sien ; refait avant, il lui est donné tout de suite (accepterScenario), sans attendre la fin du tour.
+export function requeteScenario(etat) {
+  if (typeof etat.reglages.scenario !== 'function' || scenarioTient(etat)) return null
+  const main = etat.enCours.filter(Boolean)
+  if (main.length === 0) return null
+  const sc = etat.scenario
+  return {
+    grille: etat.grille.map((r) => r.map((v) => (v === null ? null : 1))),
+    niveau: etat.niveau,
+    fixes: main.map((x) => x.id),
+    apres: etat.suivantes.filter(Boolean).map((x) => x.id),
+    conseils: sc ? sc.suite.slice(0, sc.visibles) : [],
+    besoin: etat.reglages.piecesParTour,
+    // Le hasard du scénario : de l'état de la partie, sans l'avancer ; la même demande donne le même scénario.
+    graine: ((etat.hasard ^ Math.imul(etat.coups + 1, 0x9e3779b1)) >>> 0),
+  }
+}
+
+// Le scénario `plan` (la réponse de planifier à la demande `requete`) devient celui de la partie, si l'état d'aujourd'hui
+// s'y prête : le niveau est le même, les pièces à poser sont celles de la demande (moins celles posées depuis, dont la pose
+// quitte le scénario), et il vide encore la grille réelle. Sinon rien ne change (une autre demande est partie depuis). Rend l'état.
+export function accepterScenario(etat, requete, plan) {
+  if (!plan || plan.impossible || !Array.isArray(plan.suite) || requete.niveau !== etat.niveau) return etat
+  let sc = { suite: plan.suite, visibles: plan.dejaPosees }
+  const restantes = visiblesDe(etat)
+  for (const id of [...requete.fixes, ...requete.apres]) {
+    const i = restantes.indexOf(id)
+    if (i >= 0) restantes.splice(i, 1)
+    else sc = sansPiece(sc, id)
+    if (!sc) return etat
+  }
+  if (restantes.length > 0 || !videApres(versMasques(etat.grille), sc.suite, dimDe(etat))) return etat
+  return { ...etat, scenario: sc }
+}
+
+// Le nouvel aperçu quand la main finie laisse place à l'ancien aperçu : la suite du scénario si ses poses vident
+// encore la grille réelle, sinon un scénario refait depuis elle, la main pour pièces imposées. Rend faux si le
+// scénario ne trouve rien (le tirage garanti s'en charge, e est alors intact hormis le hasard avancé).
+function distribuerParScenario(e) {
+  const n = e.reglages.piecesParTour
+  const main = e.enCours.filter(Boolean)
+  const sc = e.scenario
+  const vide = main.length === 0
+  const besoin = vide ? 2 * n : n
+  if (sc && sc.suite.length - sc.visibles >= besoin && scenarioTient(e, main.map((x) => x.id))) {
+    const ids = sc.suite.slice(sc.visibles, sc.visibles + besoin).map((x) => x.id)
+    if (vide) {
+      e.enCours = habiller(e, ids.slice(0, n))
+      e.suivantes = habiller(e, ids.slice(n))
+    } else {
+      e.suivantes = habiller(e, ids)
+    }
+    e.scenario = { suite: sc.suite, visibles: sc.visibles + besoin }
+    return true
+  }
+  if (vide) return neufParScenario(e)
+  const plan = e.reglages.scenario({
+    grille: e.grille.map((r) => [...r]),
+    niveau: e.niveau,
+    fixes: main.map((x) => x.id),
+    conseils: sc ? sc.suite.slice(0, sc.visibles) : [],
+    aleatoire: () => aleatoire(e),
+    besoin,
+  })
+  if (!plan) return false
+  if (plan.impossible) {
+    // La main ne se pose pas en entier : aux niveaux faciles elle est remplacée (le filet, BS51) ; plus haut elle reste
+    // et le joueur s'est mis dans l'impasse, l'aperçu est tiré sur la grille réelle.
+    if (e.niveau < NIVEAU_DIFFICILE) return neufParScenario(e)
+    const neuf = planNeuf(e, 0, n)
+    if (!neuf) return false
+    e.scenario = null
+    e.suivantes = habiller(e, neuf.apercu)
+    return true
+  }
+  e.suivantes = habiller(e, plan.suite.slice(plan.dejaPosees, plan.dejaPosees + n).map((x) => x.id))
+  e.scenario = { suite: plan.suite, visibles: plan.dejaPosees + n }
+  return true
+}
+
+// La main et l'aperçu d'un scénario neuf sur la grille réelle (main vide, ou main impossible remplacée).
+function neufParScenario(e) {
+  const n = e.reglages.piecesParTour
+  const sauve = { enCours: e.enCours, suivantes: e.suivantes }
+  e.enCours = []
+  e.suivantes = []
+  const neuf = planNeuf(e, n, n)
+  if (!neuf) {
+    e.enCours = sauve.enCours
+    e.suivantes = sauve.suivantes
+    return false
+  }
+  e.enCours = habiller(e, neuf.main)
+  e.suivantes = habiller(e, neuf.apercu)
   return true
 }
 
@@ -302,6 +478,7 @@ function instantane(etat) {
     palier: etat.palier,
     surprise: etat.surprise && { ...etat.surprise },
     choix: etat.choix,
+    scenario: etat.scenario,
     // Les bonus que la pose rapportera à la réserve (rempli par poser, une fois les gains
     // connus) : annulerCoup les retire avec la pose, sans toucher au reste de la réserve.
     gagnes: reserveVide(),
@@ -410,6 +587,8 @@ export function supprimerPiece(etat, index) {
   if (!e) return null
   const retiree = pieceA(e, index).id
   ranger(e, index)
+  // La pièce retirée n'est plus dans le scénario : il ne vide plus la grille, il sera refait à la fin du tour.
+  e.scenario = sansPiece(e.scenario, retiree)
   const nouveauTour = finDeTour(e)
   e.dernierBonus = { sorte: 'supprimer', index, piece: retiree, nouveauTour }
   return e
@@ -431,6 +610,8 @@ export function tournerPiece(etat, index) {
   // (c, hauteur - 1 - l), comme le catalogue (pieces.js).
   if (avant.surprise) tournee.surprise = { ligne: avant.surprise.col, col: piece(avant.id).hauteur - 1 - avant.surprise.ligne }
   ranger(e, index, tournee)
+  // Tournée, la pièce n'est plus celle du scénario : sa pose y est retirée, il sera refait à la fin du tour.
+  e.scenario = sansPiece(e.scenario, avant.id)
   e.dernierBonus = { sorte: 'tourner', index, avant: avant.id, apres: tournee.id }
   return e
 }
@@ -450,16 +631,19 @@ export function changerPieces(etat) {
   e.enCours = e.enCours.map(() => null)
   // L'aperçu va être retiré aussi : une surprise qu'il portait ne compte plus.
   e.suivantes = e.suivantes.map(() => null)
-  const neuves = tirer(e, places.length)
+  // Un scénario neuf depuis la grille réelle donne les pièces de la main puis celles de l'aperçu ; à défaut, le tirage garanti.
+  e.scenario = null
+  const plan = planNeuf(e, places.length, placesApercu.length)
+  const neuves = plan ? habiller(e, plan.main) : tirer(e, places.length)
   places.forEach((place, i) => { e.enCours[place] = neuves[i] })
-  const neuvesApercu = placesApercu.length > 0 ? tirer(e, placesApercu.length) : []
+  const neuvesApercu = plan ? habiller(e, plan.apercu) : placesApercu.length > 0 ? tirer(e, placesApercu.length) : []
   placesApercu.forEach((place, i) => { e.suivantes[place] = neuvesApercu[i] })
   e.dernierBonus = { sorte: 'changer', anciennes, neuves: e.enCours.map((x) => x && x.id) }
   return e
 }
 
 // Le niveau change en cours de partie (BS55) et vaut tout de suite : les pièces déjà en main et dans
-// l'aperçu restent comme elles sont, les tirages suivants et le prochain défi suivent le nouveau
+// l'aperçu restent comme elles sont, les tirages suivants (le scénario qui suit, BS63) et le prochain défi suivent le nouveau
 // niveau. Rien d'autre ne bouge, et annuler un coup ne ramène pas l'ancien niveau (le niveau
 // n'est pas dans l'instantané). Refusé (null) si le niveau n'est pas de 1 à 10.
 export function changerNiveau(etat, niveau) {
@@ -467,6 +651,9 @@ export function changerNiveau(etat, niveau) {
   if (niveau === etat.niveau) return etat
   const e = cloner(etat)
   e.niveau = niveau
+  // Le scénario déjà imaginé garde ses pièces visibles, mais plus ce qui suit : le niveau neuf imagine la suite (en fond,
+  // ou à la fin du tour), de la longueur et de la complexité qu'il demande.
+  if (e.scenario) e.scenario = { suite: e.scenario.suite.slice(0, e.scenario.visibles), visibles: e.scenario.visibles }
   return e
 }
 
@@ -497,6 +684,7 @@ export function annulerCoup(etat) {
   e.palier = avant.palier
   e.surprise = avant.surprise && { ...avant.surprise }
   e.choix = avant.choix
+  e.scenario = avant.scenario ?? null
   // Les bonus gagnés par la pose s'en vont avec elle (le choix en attente aussi, plus haut) ;
   // celui qu'on vient d'employer n'est pas rendu.
   for (const sorte of SORTES) e.reserve[sorte] = Math.max(0, e.reserve[sorte] - avant.gagnes[sorte])
@@ -658,7 +846,21 @@ function figerInstantane(x) {
     palier: x.palier,
     surprise: x.surprise && { ...x.surprise },
     choix: x.choix,
+    scenario: x.scenario && { suite: x.scenario.suite.map(({ id, l, k }) => [id, l, k]), visibles: x.scenario.visibles },
   }
+}
+
+// Le scénario d'une partie gardée, ou null s'il manque ou s'il est illisible (la partie reste valable : il se refait
+// à la fin du tour).
+function lireScenario(d) {
+  if (!d || typeof d !== 'object' || !Array.isArray(d.suite) || !Number.isInteger(d.visibles)) return null
+  if (d.visibles < 0 || d.visibles > d.suite.length) return null
+  const suite = []
+  for (const x of d.suite) {
+    if (!Array.isArray(x) || x.length !== 3 || !piece(x[0]) || !Number.isInteger(x[1]) || !Number.isInteger(x[2])) return null
+    suite.push({ id: x[0], l: x[1], k: x[2] })
+  }
+  return { suite, visibles: d.visibles }
 }
 
 // Reconstruit un état jouable depuis des données exportées, ou null si elles sont
@@ -745,6 +947,7 @@ function lireInstantane(d, reglages) {
     hasard: d.hasard,
     hasardCouleurs: d.hasardCouleurs,
     couleurs,
+    scenario: lireScenario(d.scenario),
     ...gains,
   }
 }
@@ -825,6 +1028,12 @@ function tirer(etat, nombre, exigerEfface = false) {
   if (!Array.isArray(ids) || ids.length !== nombre || !ids.every((id) => piece(id))) {
     throw new Error(`tirage invalide : ${JSON.stringify(ids)}`)
   }
+  return habiller(etat, ids)
+}
+
+// Les pièces d'identifiants `ids`, avec leur couleur (celle de l'entrée en cours de la liste, BS44) et peut-être la
+// case surprise.
+function habiller(etat, ids) {
   const couleurs = couleursDePieces(etat.couleurs, ids.map((id) => piece(id).cases.length), () => aleatoire(etat, 'hasardCouleurs'))
   return marquerSurprise(etat, ids.map((id, i) => ({ id, ...couleurs[i] })))
 }
