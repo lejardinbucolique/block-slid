@@ -37,6 +37,7 @@ import {
   retenirStylePose,
   couleurPoseGardee,
   retenirCouleurPose,
+  retenirTousStylesPose,
   reservePose,
   garderReservePose,
   partiePoseGardee,
@@ -128,6 +129,7 @@ test('stockage : block-pose range tout sous block-pose.*, jamais chez block-slid
   retenirStylePose('laine')
   retenirNiveauPose(4)
   retenirCouleurPose('rose')
+  retenirTousStylesPose(true)
   garderReservePose({ annuler: 3 })
   garderPartiePose({ grille: [] })
   assert.deepEqual([...pile.keys()].sort(), Object.values(CLES_BLOCK_POSE).sort())

@@ -25,6 +25,7 @@ export const CLES_BLOCK_POSE = Object.freeze({
   niveau: 'block-pose.niveau',
   reserve: 'block-pose.reserve',
   couleur: 'block-pose.couleur',
+  tousStyles: 'block-pose.tous-styles',
 })
 
 function lire(cle) {
@@ -110,6 +111,11 @@ export const retenirMeilleurScorePose = (score) => ecrire(CLES_BLOCK_POSE.meille
 // Les styles de block-pose se débloquent sur son propre record, à part de ceux de block-slid.
 export const stylePoseGarde = () => styleLu(lire(CLES_BLOCK_POSE.style))
 export const retenirStylePose = (id) => ecrire(CLES_BLOCK_POSE.style, id)
+
+// Essayer tous les styles (BS66) : les dix ouverts sans attendre les paliers, éteint par
+// défaut pour garder le déblocage au score ; le record et les paliers n'en sont pas touchés.
+export const tousStylesPose = () => lire(CLES_BLOCK_POSE.tousStyles) === '1'
+export const retenirTousStylesPose = (actif) => ecrire(CLES_BLOCK_POSE.tousStyles, actif ? '1' : '0')
 
 // Le niveau de 1 à 10, réglé par le joueur ; 1 tant qu'il n'y a rien de lisible.
 export const niveauPose = () => entier(lire(CLES_BLOCK_POSE.niveau), NIVEAU_POSE_MIN, NIVEAU_POSE_MIN, NIVEAU_POSE_MAX)

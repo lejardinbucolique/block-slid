@@ -63,6 +63,8 @@ import {
   retenirNiveauPose,
   stylePoseGarde,
   retenirStylePose,
+  tousStylesPose,
+  retenirTousStylesPose,
   reservePose,
   reservePoseExiste,
   garderReservePose,
@@ -256,6 +258,14 @@ const HTML_RACINE = `
         <p id="pose-styles-etat" aria-live="polite"></p>
       </div>
 
+      <div class="reglage" id="pose-reglage-tous-styles">
+        <label class="interrupteur" for="pose-tous-styles">
+          <input id="pose-tous-styles" type="checkbox">
+          <span>Essayer tous les styles</span>
+        </label>
+        <p>Les dix styles tout de suite, sans attendre les paliers. Le record et les paliers ne changent pas.</p>
+      </div>
+
       <button id="pose-rejouer" class="gros" type="button">Rejouer</button>
     </div>
   </div>
@@ -303,7 +313,10 @@ export async function demarrerJeu() {
   // --- État -----------------------------------------------------------------------------
 
   let meilleur = meilleurScorePose()
-  let style = styleAutorise(stylePoseGarde(), meilleur, JEU_BLOCK_POSE)
+  let tousStyles = tousStylesPose()
+  // Le score qui ouvre les styles : le record, ou tout quand « Essayer tous les styles » est allumé.
+  const seuilStyles = () => (tousStyles ? Infinity : meilleur)
+  let style = styleAutorise(stylePoseGarde(), seuilStyles(), JEU_BLOCK_POSE)
   let vibration = niveauVibration()
   let niveau = niveauPose()
   let etat = partieDepart()
@@ -1310,7 +1323,7 @@ export async function demarrerJeu() {
   const choixStyle = $('pose-style')
 
   function afficherStyles() {
-    const debloques = stylesDebloques(meilleur, JEU_BLOCK_POSE)
+    const debloques = stylesDebloques(seuilStyles(), JEU_BLOCK_POSE)
     choixStyle.replaceChildren(...debloques.map((s) => {
       const option = document.createElement('option')
       option.value = s.id
@@ -1318,12 +1331,30 @@ export async function demarrerJeu() {
       return option
     }))
     choixStyle.value = style
-    $('pose-styles-etat').textContent = resumeStyles(meilleur, JEU_BLOCK_POSE)
+    $('pose-styles-etat').textContent = tousStyles
+      ? 'Tous les styles sont ouverts pour essai.'
+      : resumeStyles(meilleur, JEU_BLOCK_POSE)
+    $('pose-tous-styles').checked = tousStyles
   }
+
+  // Éteint, un style que le record n'ouvre pas retombe sur uni, comme un record effacé.
+  const caseTousStyles = $('pose-tous-styles')
+  caseTousStyles.addEventListener('change', () => {
+    tousStyles = caseTousStyles.checked
+    retenirTousStylesPose(tousStyles)
+    const avant = style
+    style = styleAutorise(style, seuilStyles(), JEU_BLOCK_POSE)
+    if (style !== avant) {
+      retenirStylePose(style)
+      changerDecor(avant, style)
+      majCouleurNavigateur()
+    }
+    afficherStyles()
+  })
 
   choixStyle.addEventListener('change', () => {
     const avant = style
-    style = styleAutorise(choixStyle.value, meilleur, JEU_BLOCK_POSE)
+    style = styleAutorise(choixStyle.value, seuilStyles(), JEU_BLOCK_POSE)
     retenirStylePose(style)
     changerDecor(avant, style)
     majCouleurNavigateur()
