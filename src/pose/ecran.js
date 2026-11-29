@@ -98,7 +98,8 @@ const DUREE_ALLUME_MS = 320
 const DUREE_EFFACE_STYLE_MS = 260
 // La Laine prend son temps : le fil se faufile, puis la bande se défait maille par maille (BS54).
 const DUREES_LAINE_MS = { allume: 450, efface: 600 }
-const DUREE_POINTS_MS = 1000
+// Le « + points » reste lisible environ 2 secondes, au-dessus des bandeaux (BS72).
+const DUREE_POINTS_MS = 2000
 // Une tape sur une pièce tournable (BS65) : le doigt reste dans ce rayon, en px ; au-delà, c'est un glisser.
 const RAYON_TAPE_PX = 10
 const DUREE_ENVOL_MS = 150
@@ -210,6 +211,7 @@ const HTML_RACINE = `
   <div id="pose-aide" role="status" aria-live="polite"></div>
   <div id="pose-bonus" role="group" aria-label="Bonus"></div>
   <div id="pose-infos" aria-live="polite"></div>
+  <div id="pose-points-couche" aria-hidden="true"></div>
 
   <div id="pose-fin" class="voile" hidden>
     <div class="fenetre" role="dialog" aria-modal="true" aria-labelledby="pose-fin-titre">
@@ -292,6 +294,7 @@ export async function demarrerJeu() {
   const mainEl = $('pose-main')
   const apercuEl = $('pose-apercu')
   const infos = $('pose-infos')
+  const pointsCouche = $('pose-points-couche')
   const scoreEl = $('pose-score')
   const serieEl = $('pose-serie')
   const defiEl = $('pose-defi')
@@ -1029,7 +1032,9 @@ export async function demarrerJeu() {
   const centreDeCase = (ligne, col) => ({ x: (col + 0.5) * cellule, y: (ligne + 0.5) * cellule })
 
   // Les points qui montent depuis ce que le coup efface : plus gros avec le nombre de lignes et
-  // de colonnes et avec la série.
+  // de colonnes et avec la série. Ils vivent dans une couche à part, au-dessus des bandeaux (BS72),
+  // et durent DUREE_POINTS_MS ; un gain qui arrive pendant qu'un autre monte encore démarre plus bas,
+  // pour que les deux restent lisibles.
   function pointsFlottants(coup) {
     const centre = centreEffacement(coup, REGLAGES.lignes, REGLAGES.colonnes)
     if (!centre) return
@@ -1038,15 +1043,19 @@ export async function demarrerJeu() {
     el.className = 'pose-points'
     const taille = 0.75 + 0.2 * Math.min(effaces, 5) + 0.12 * (coup.multiplicateur - 1)
     el.style.fontSize = `${cellule * taille}px`
-    el.style.left = `${centre.col * cellule}px`
-    el.style.top = `${centre.ligne * cellule}px`
+    // Le point de départ en pixels de l'écran : le plateau, plus les 5 px de #pose-effets, plus la case.
+    const couche = pointsCouche.getBoundingClientRect()
+    const plateau = effets.getBoundingClientRect()
+    const decalage = pointsCouche.children.length * cellule * 1.1
+    el.style.left = `${plateau.left - couche.left + centre.col * cellule}px`
+    el.style.top = `${plateau.top - couche.top + centre.ligne * cellule + decalage}px`
     el.textContent = `+${fmt(coup.points)}`
     if (coup.multiplicateur > 1) {
       const serie = document.createElement('small')
       serie.textContent = `série ×${coup.multiplicateur}`
       el.append(serie)
     }
-    effets.append(el)
+    pointsCouche.append(el)
     setTimeout(() => el.remove(), DUREE_POINTS_MS)
   }
 

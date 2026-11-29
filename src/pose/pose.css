@@ -360,7 +360,9 @@
   100% { transform: scale(.2); opacity: 0; }
 }
 
-/* Points qui montent : « +n », plus gros avec le nombre de lignes et la série. */
+/* Points qui montent : « +n », plus gros avec le nombre de lignes et la série. Leur couche couvre l'écran,
+   au-dessus des bandeaux (#pose-infos, z-index 5) : ils ne passent plus dessous (BS72). */
+#pose-points-couche { position: fixed; inset: 0; z-index: 6; pointer-events: none; }
 #pose .pose-points {
   position: absolute;
   display: flex;
@@ -372,15 +374,15 @@
   color: #fff;
   -webkit-text-stroke: 1px rgba(0, 0, 0, .55);
   text-shadow: 0 2px 0 rgba(0, 0, 0, .55), 0 0 8px rgba(0, 0, 0, .45);
-  animation: pose-points 1s ease-out forwards;
+  animation: pose-points 2s ease-out forwards;
   translate: -50% -50%;
 }
 #pose .pose-points small { font-size: .38em; font-weight: 800; letter-spacing: .02em; }
 @keyframes pose-points {
   0% { transform: translateY(0) scale(.6); opacity: 0; }
-  18% { transform: translateY(calc(var(--cell) * -.3)) scale(1.1); opacity: 1; }
-  75% { opacity: 1; }
-  100% { transform: translateY(calc(var(--cell) * -1.6)) scale(1); opacity: 0; }
+  9% { transform: translateY(calc(var(--cell) * -.3)) scale(1.1); opacity: 1; }
+  85% { opacity: 1; }
+  100% { transform: translateY(calc(var(--cell) * -1.2)) scale(1); opacity: 0; }
 }
 
 #pose .pose-effet {
