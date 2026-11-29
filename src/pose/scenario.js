@@ -27,7 +27,7 @@
 // Tout le hasard vient de `aleatoire()`.
 
 import { CATALOGUE, piece } from './pieces.js'
-import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, rangDuNiveau } from './niveaux.js'
+import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, rangDuNiveau, grosCoupDuNiveau, GROS_COUPS_MAX } from './niveaux.js'
 import { infos, versMasques, poserEn, nombreDeBits, rang, tientEn } from './masques.js'
 import { fragilite, manques, effacements } from './tirage-garanti.js'
 
@@ -430,6 +430,83 @@ export function placerMain(rangees, ids, dim, aleatoire, conseils = [], budget =
 
   const fin = descendre(rangees, pieces.map((_, i) => i), [])
   return fin ?? (epuise ? { epuise: true } : null)
+}
+
+// --- Les gros coups (BS67) ----------------------------------------------------------------
+
+// Le coup qui rapporte le plus parmi les pièces `ids` sur ces rangées, tous les emplacements essayés : ce que la pose efface
+// (cases disparues fois lignes et colonnes effacées d'un coup, la formule de reglages.js sans la série) ; à égalité la pièce
+// de moins de cases, puis le premier dans l'ordre des pièces et des places. { id, l, k, effaces, gain, cases, points }, avec
+// points le gain plus les cases posées, ou null si aucune pièce n'efface rien nulle part.
+function meilleurCoup(rangees, ids, dim) {
+  const { hauteur, largeur, plein } = dim
+  const manque = manques(rangees, plein)
+  let meilleur = null
+  for (const id of ids) {
+    const p = infos(id)
+    const cases = piece(id).cases.length
+    for (let l = 0; l + p.hauteur <= hauteur; l++) {
+      for (let k = 0; k + p.largeur <= largeur; k++) {
+        if (!tientEn(rangees, p, l, k)) continue
+        let lignes = 0
+        let colonnes = 0
+        for (let r = 0; r < p.hauteur; r++) if (p.lignes[r] << k === manque.lignes[l + r]) lignes++
+        for (let c = 0; c < p.largeur; c++) if (p.colonnes[c] << l === manque.colonnes[k + c]) colonnes++
+        const effaces = lignes + colonnes
+        if (effaces === 0) continue
+        const gain = (lignes * largeur + colonnes * hauteur - lignes * colonnes) * POINTS_EFFACES * effaces
+        // À gain égal, la pièce qui laisse le moins de cases sur la grille : la plus petite.
+        if (meilleur === null || gain > meilleur.gain || (gain === meilleur.gain && cases < meilleur.cases)) meilleur = { id, l, k, effaces, gain, cases, points: cases + gain }
+      }
+    }
+  }
+  return meilleur
+}
+
+// Les gros coups de la grille (BS67, niveaux.js : GROS_COUPS) : si une pièce du catalogue y efface d'un coup au moins le seuil du
+// niveau en lignes et colonnes (une barre longue sur des lignes presque pleines), la main doit en contenir une qui le fait aussi bien.
+// `main` : les pièces déjà en main (leurs identifiants), `nombre` : la taille de la main une fois complète (au moins celle de `main`,
+// les places en plus sont libres). Une pièce de la main qui fait aussi bien est gardée ; sinon la meilleure pièce du catalogue vient
+// dans une place libre, à défaut à la place de la pièce de la main qui sert le moins sur la grille d'aujourd'hui. La suite se fait en
+// chaîne, au plus GROS_COUPS_MAX fois : le deuxième gros coup se cherche sur la grille que le premier laisse.
+// Rend null s'il n'y a rien à changer, ou si la main changée ne se poserait plus en entier ; sinon
+// { main, imposees } : la main au complet (celle d'avant, ses places changées, les pièces en plus au bout), et pour les pièces
+// imposées leur place { id, l, k } où elles font leur gros coup (un conseil pour le scénario).
+export function grosCoups({ grille, niveau, main, nombre = main.length }) {
+  const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
+  const seuil = grosCoupDuNiveau(niveau)
+  const rangees = versMasques(grille)
+  const catalogue = CATALOGUE.map((p) => p.id)
+  const gardees = new Set()
+  const imposees = []
+  let g = rangees
+  for (let tour = 0; tour < GROS_COUPS_MAX && gardees.size + imposees.length < nombre; tour++) {
+    const meilleur = meilleurCoup(g, catalogue, dim)
+    if (meilleur === null || meilleur.effaces < seuil) break
+    const libres = main.map((_, i) => i).filter((i) => !gardees.has(i))
+    const chez = meilleurCoup(g, libres.map((i) => main[i]), dim)
+    let coup = meilleur
+    if (chez !== null && chez.effaces >= meilleur.effaces) {
+      gardees.add(libres.find((i) => main[i] === chez.id))
+      coup = chez
+    } else {
+      imposees.push(meilleur)
+    }
+    g = poserEn(g, infos(coup.id), coup.l, coup.k, dim.plein)
+  }
+  if (imposees.length === 0) return null
+  // Les places de la main qui cèdent : d'abord les places libres, puis les pièces qui servent le moins sur la grille d'aujourd'hui
+  // (celles qui effacent le moins, à égalité les dernières).
+  const utilite = (i) => meilleurCoup(rangees, [main[i]], dim)?.effaces ?? 0
+  const cedent = main.map((_, i) => i).filter((i) => !gardees.has(i)).sort((a, b) => utilite(a) - utilite(b) || b - a)
+  const nouvelle = main.slice()
+  imposees.forEach((x, j) => {
+    if (j < nombre - main.length) nouvelle.push(x.id)
+    else nouvelle[cedent[j - (nombre - main.length)]] = x.id
+  })
+  const posee = placerMain(rangees, nouvelle, dim, () => 0, imposees.map(({ id, l, k }) => ({ id, l, k })))
+  if (posee === null || posee.epuise) return null
+  return { main: nouvelle, imposees }
 }
 
 // --- Le joueur glouton -------------------------------------------------------------------

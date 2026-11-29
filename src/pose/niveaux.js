@@ -86,7 +86,16 @@ export const GROS = Object.freeze([0, 0, 0, 0, 0, 0.5, 1, 1.5, 1.5, 2])
 // que PIEGES est nul.
 export const RECHERCHES = Object.freeze([[2, 2], [2, 2], [2, 2], [2, 2], [2, 2], [2, 3], [2, 3], [3, 4], [3, 4], [3, 4]].map(Object.freeze))
 
+// Les gros coups (BS67, scenario.js : grosCoups) : quand la grille permet à une pièce du catalogue d'effacer d'un coup
+// au moins GROS_COUPS[niveau] lignes et colonnes (les barres longues sur des lignes presque pleines), la main qui arrive
+// en contient une qui le fait aussi bien, au besoin à la place de ses pièces les moins utiles (au plus GROS_COUPS_MAX
+// pièces, en chaîne : la seconde sert sur la grille que la première laisse). Le seuil ne baisse jamais d'un niveau au
+// suivant : aux niveaux difficiles il ne faut que les très gros coups. Valeurs à caler en jouant.
+export const GROS_COUPS = Object.freeze([3, 3, 3, 3, 3, 3, 3, 4, 4, 4])
+export const GROS_COUPS_MAX = 2
+
 const duNiveau = (table, niveau) => table[Math.min(Math.max(niveau, NIVEAU_MIN), NIVEAU_MAX) - NIVEAU_MIN]
+export const grosCoupDuNiveau = (niveau) => duNiveau(GROS_COUPS, niveau)
 export const aideDuNiveau = (niveau) => duNiveau(AIDES, niveau)
 export const hostiliteDuNiveau = (niveau) => duNiveau(HOSTILITES, niveau)
 export const rangDuNiveau = (niveau) => duNiveau(RANGS, niveau)

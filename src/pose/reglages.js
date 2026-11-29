@@ -2,7 +2,7 @@
 // Pour essayer d'autres valeurs : nouvellePartie({ reglages: { ...REGLAGES, plafondSerie: 8 } }).
 
 import { tirageGaranti, mainPosable, mainEfface, mainBesoins } from './tirage-garanti.js'
-import { planifier } from './scenario.js'
+import { planifier, grosCoups } from './scenario.js'
 import { GAINS } from './gains.js'
 
 // Multiplicateur le plus haut d'une série de coups qui effacent : le deuxième
@@ -45,6 +45,9 @@ export const REGLAGES = Object.freeze({
   // Le scénario (BS63, scenario.js) : le tirage imagine une suite de pièces qui vide la grille, et les mains en
   // sont les pièces, trois par trois. Sans cette fonction, le tirage garanti ci-dessus donne seul les pièces.
   scenario: planifier,
+  // Les gros coups (BS67, scenario.js) : quand la grille permet d'effacer beaucoup de lignes d'un coup, la main qui arrive (ou
+  // la main neuve du scénario) en contient la pièce. Sans cette fonction, la main ne regarde pas la grille de plus près.
+  grosCoups,
 })
 
 // Les réglages de la partie sur l'appareil (BS63) : le scénario du tirage de fin de tour se cherche à effort réduit, de

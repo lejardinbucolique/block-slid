@@ -44,12 +44,13 @@ import {
   videApres,
   couvertureDuNiveau,
   changerNiveau,
+  grosCoupDuNiveau,
 } from '../src/pose/index.js'
 import { placerMain, gloutonSeBloque, candidatsDepuis } from '../src/pose/scenario.js'
 import { mainPosable } from '../src/pose/tirage-garanti.js'
 import { versMasques, nombreDeBits } from '../src/pose/masques.js'
 import { creerFond } from '../src/pose/fond.js'
-import { suite as solveur, grilleDe } from './pose-verificateur.js'
+import { suite as solveur, grilleDe, effaceMax } from './pose-verificateur.js'
 
 const H = REGLAGES.lignes
 const L = REGLAGES.colonnes
@@ -395,7 +396,11 @@ test('suivre le scénario : la grille se vide, sans jamais s\'en écarter, à ch
       assert.ok(!bloquee(e), `niveau ${niveau}, pose ${n} : jamais bloqué`)
       const apres = poser(e, coup.index, coup.pose.l, coup.pose.k)
       assert.ok(apres, `niveau ${niveau}, pose ${n} : la pose du témoin tient`)
-      assert.equal(apres.dernierCoup.mainRemplacee, false, `niveau ${niveau} : la main n'est jamais remplacée quand on suit`)
+      // La main n'est remplacée que pour un gros coup (BS67) que la grille offre : la main neuve le contient.
+      if (apres.dernierCoup.mainRemplacee) {
+        const main = apres.enCours.filter(Boolean).map((x) => x.id)
+        assert.ok(effaceMax(grilleDe(apres), main) >= grosCoupDuNiveau(niveau), `niveau ${niveau}, pose ${n} : main remplacée sans gros coup, ${main}`)
+      }
       if (apres.dernierCoup.grilleVidee) vides++
       if (apres.dernierCoup.nouveauTour) tours++
       e = apres
@@ -774,7 +779,8 @@ test('le scénario en jeu : les réglages de l\'appareil cherchent à effort ré
 
 // --- Tirages de référence du scénario -----------------------------------------------------------
 
-// Les mains et aperçus des premiers tours de parties jouées de façon fixe, résumés par un hachage. Relevés lors de BS63 : un
+// Les mains et aperçus des premiers tours de parties jouées de façon fixe, résumés par un hachage. Relevés lors de BS63, recalés en BS67
+// (les gros coups changent les mains qui arrivent sur une grille qui en offre) : un
 // changement du scénario ou de ses tables doit être voulu, puis les valeurs de AVANT recalées ici
 // (REGENERER=1 node --test test/pose-scenario.test.js les affiche).
 function empreinte(niveau, graine) {
@@ -793,16 +799,16 @@ function empreinte(niveau, graine) {
 }
 
 const AVANT = {
-  1: { h: 611415042, tours: 185 },
-  2: { h: 3727501494, tours: 252 },
-  3: { h: 801408901, tours: 177 },
-  4: { h: 3213984390, tours: 152 },
-  5: { h: 3827002963, tours: 219 },
-  6: { h: 975703774, tours: 90 },
-  7: { h: 3973009740, tours: 52 },
-  8: { h: 1193146436, tours: 51 },
-  9: { h: 3286222124, tours: 63 },
-  10: { h: 628869042, tours: 44 },
+  1: { h: 2777090435, tours: 213 },
+  2: { h: 1459737217, tours: 240 },
+  3: { h: 1084232513, tours: 217 },
+  4: { h: 1186505863, tours: 188 },
+  5: { h: 1970669121, tours: 249 },
+  6: { h: 3855225633, tours: 97 },
+  7: { h: 1289957804, tours: 58 },
+  8: { h: 1130749173, tours: 50 },
+  9: { h: 1430802781, tours: 63 },
+  10: { h: 2094384850, tours: 43 },
 }
 
 test('tirages de référence : mêmes mains que lors du dernier calage, pour une même graine', () => {

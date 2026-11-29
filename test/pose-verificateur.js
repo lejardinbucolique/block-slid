@@ -53,3 +53,22 @@ export function suite(g, groupes) {
   }
   return pas(g, 0, groupes[0].map((_, i) => i))
 }
+
+// Le plus de lignes et de colonnes qu'une des pièces efface d'un coup sur cette grille (booléens), toutes places essayées.
+export function effaceMax(g, liste) {
+  let meilleur = 0
+  for (const id of liste) {
+    const p = piece(id)
+    for (let l = 0; l + p.hauteur <= H; l++) {
+      for (let k = 0; k + p.largeur <= L; k++) {
+        if (p.cases.some((c) => g[l + c.ligne][k + c.col])) continue
+        const n = g.map((r) => [...r])
+        for (const c of p.cases) n[l + c.ligne][k + c.col] = true
+        const lignes = n.filter((r) => r.every(Boolean)).length
+        const colonnes = n[0].filter((_, j) => n.every((r) => r[j])).length
+        meilleur = Math.max(meilleur, lignes + colonnes)
+      }
+    }
+  }
+  return meilleur
+}

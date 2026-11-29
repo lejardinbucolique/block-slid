@@ -64,6 +64,11 @@
 // partie (exporterPartie) ; sans lui, ou s'il ne tient plus, il se refait à la fin du tour. En sous-marin (requeteScenario,
 // accepterScenario), l'écran le fait refaire pendant que le joueur joue, dans un fil à part (fond.js).
 //
+// Gros coups (BS67, scenario.js : grosCoups) : quand la grille réelle permet d'effacer beaucoup de lignes d'un coup (barres
+// longues sur des lignes presque pleines), la main qui arrive, et la main neuve du bonus changer, en contiennent la pièce : les
+// pièces les moins utiles de la main lui cèdent la place, le scénario se refait avec elles pour pièces imposées. Sans
+// reglages.grosCoups, ou sans reglages.scenario, rien de tel.
+//
 // Fin de partie : bloquee(etat) dit seulement qu'aucune pièce en main ne tient nulle
 // part, et piecesJouables(etat) lesquelles tiennent. La partie n'est perdue
 // (perdue(etat)) que si, en plus, aucun bonus de la réserve ne peut changer cela.
@@ -264,7 +269,8 @@ export function poser(etat, index, ligne, col) {
 function finDeTour(e) {
   if (!e.enCours.every((x) => x === null)) return false
   e.enCours = e.suivantes
-  if (typeof e.reglages.scenario === 'function' && distribuerParScenario(e)) {
+  const imposees = grosCoupsDeLaMain(e)
+  if (typeof e.reglages.scenario === 'function' && distribuerParScenario(e, imposees)) {
     e.tours += 1
     return true
   }
@@ -312,13 +318,39 @@ function sansPiece(scenario, id, l, k) {
   return { suite: [...suite.slice(0, i), ...suite.slice(i + 1)], visibles: visibles - 1 }
 }
 
-// Un scénario neuf depuis la grille réelle, sans pièce imposée : les `nMain` premières pièces sont la main et les
-// `nApercu` suivantes l'aperçu (leurs identifiants). Le scénario est posé dans e.scenario. null (et
+// Les gros coups (BS67) : la main qui arrive (e.enCours, l'aperçu d'avant) rate-t-elle un coup qui efface beaucoup de lignes d'un
+// coup sur la grille réelle ? Alors ses pièces les moins utiles cèdent la place à celles qui le font. Rend les places { id, l, k }
+// où les pièces ajoutées font leur coup (les conseils du scénario), vide s'il n'y a rien à changer. La main change de tableau :
+// le moteur la compte comme remplacée (dernierCoup.mainRemplacee).
+function grosCoupsDeLaMain(e) {
+  const { grosCoups, scenario } = e.reglages
+  if (typeof grosCoups !== 'function' || typeof scenario !== 'function') return []
+  const places = e.enCours.flatMap((x, i) => (x ? [i] : []))
+  if (places.length === 0) return []
+  const r = grosCoups({ grille: e.grille.map((x) => [...x]), niveau: e.niveau, main: places.map((i) => e.enCours[i].id) })
+  if (!r) return []
+  const changees = places.filter((i, j) => e.enCours[i].id !== r.main[j])
+  const neuves = habiller(e, changees.map((i) => r.main[places.indexOf(i)]))
+  e.enCours = e.enCours.slice()
+  changees.forEach((i, j) => { e.enCours[i] = neuves[j] })
+  return r.imposees
+}
+
+// Un scénario neuf depuis la grille réelle, sans pièce imposée (sauf les gros coups de la grille, BS67) : les `nMain` premières
+// pièces sont la main et les `nApercu` suivantes l'aperçu (leurs identifiants). Le scénario est posé dans e.scenario. null (et
 // e.scenario inchangé) si le scénario ne trouve rien : le tirage garanti prend le relais.
 function planNeuf(e, nMain, nApercu) {
-  const { scenario } = e.reglages
+  const { scenario, grosCoups } = e.reglages
   if (typeof scenario !== 'function') return null
-  const plan = scenario({ grille: e.grille.map((r) => [...r]), niveau: e.niveau, fixes: [], aleatoire: () => aleatoire(e), besoin: nMain + nApercu })
+  const grille = e.grille.map((r) => [...r])
+  // Les gros coups de la grille sont les premières pièces imposées du scénario, posées là où elles font leur coup.
+  const gros = nMain > 0 && typeof grosCoups === 'function' ? grosCoups({ grille, niveau: e.niveau, main: [], nombre: nMain }) : null
+  let plan = null
+  if (gros) {
+    plan = scenario({ grille, niveau: e.niveau, fixes: gros.imposees.map((x) => x.id), conseils: gros.imposees, aleatoire: () => aleatoire(e), besoin: nMain - gros.imposees.length + nApercu })
+    if (plan && plan.impossible) plan = null
+  }
+  if (!plan) plan = scenario({ grille, niveau: e.niveau, fixes: [], aleatoire: () => aleatoire(e), besoin: nMain + nApercu })
   if (!plan || plan.impossible) return null
   const ids = plan.suite.slice(0, nMain + nApercu).map((x) => x.id)
   e.scenario = { suite: plan.suite, visibles: nMain + nApercu }
@@ -379,7 +411,7 @@ export function accepterScenario(etat, requete, plan) {
 // Le nouvel aperçu quand la main finie laisse place à l'ancien aperçu : la suite du scénario si ses poses vident
 // encore la grille réelle, sinon un scénario refait depuis elle, la main pour pièces imposées. Rend faux si le
 // scénario ne trouve rien (le tirage garanti s'en charge, e est alors intact hormis le hasard avancé).
-function distribuerParScenario(e) {
+function distribuerParScenario(e, imposees = []) {
   const n = e.reglages.piecesParTour
   const main = e.enCours.filter(Boolean)
   const sc = e.scenario
@@ -401,7 +433,7 @@ function distribuerParScenario(e) {
     grille: e.grille.map((r) => [...r]),
     niveau: e.niveau,
     fixes: main.map((x) => x.id),
-    conseils: sc ? sc.suite.slice(0, sc.visibles) : [],
+    conseils: imposees.concat(sc ? sc.suite.slice(0, sc.visibles) : []),
     aleatoire: () => aleatoire(e),
     besoin,
   })
