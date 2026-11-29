@@ -16,7 +16,7 @@
 
 import { fileURLToPath } from 'node:url'
 import {
-  REGLAGES, GAINS, SORTES, CAUSES, NIVEAU_MIN, NIVEAU_MAX, reserveInitiale,
+  REGLAGES, GAINS, SORTES, CAUSES, GENRES_DEFI, NIVEAU_MIN, NIVEAU_MAX, reserveInitiale,
   nouvellePartie, poser, positionsPossibles, piecesJouables, perdue, bloquee,
   supprimerPiece, tournerPiece, tournerLibre, changerPieces, annulerCoup, choisirBonus, bonusUtiles, piece,
   pieceA, indicesEnJeu,
@@ -99,6 +99,7 @@ export function jouer({ niveau, graine, poses, reglages = REGLAGES, suivre = nul
     poses: 0, bonus: 0, perdue: false, score: 0,
     gains: Object.fromEntries(CAUSES.map((c) => [c, 0])),
     defisReussis: 0, defisRates: 0, surprises: { posee: 0, gagnee: 0, perdue: 0 },
+    defis: Object.fromEntries(GENRES_DEFI.map((g) => [g, { reussis: 0, rates: 0 }])),
   }
   while (m.poses < poses) {
     // Un gain au choix en attente : « changer », la sorte qui sert le plus.
@@ -111,6 +112,7 @@ export function jouer({ niveau, graine, poses, reglages = REGLAGES, suivre = nul
     }
     etat = tournerJusquaPlace(etat)
     const coup = meilleurCoup(etat)
+    const genreDuDefi = etat.defi.genre
     const apres = poser(etat, coup.index, coup.ligne, coup.col)
     if (apres.dernierCoup.points !== coup.points) throw new Error(`score évalué ${coup.points}, joué ${apres.dernierCoup.points}`)
     etat = apres
@@ -121,8 +123,8 @@ export function jouer({ niveau, graine, poses, reglages = REGLAGES, suivre = nul
       m.gains[g.cause]++
       m.bonus++
     }
-    if (d.defiFini === 'reussi') m.defisReussis++
-    if (d.defiFini === 'rate') m.defisRates++
+    if (d.defiFini === 'reussi') { m.defisReussis++; m.defis[genreDuDefi].reussis++ }
+    if (d.defiFini === 'rate') { m.defisRates++; m.defis[genreDuDefi].rates++ }
     if (d.surprise) m.surprises[d.surprise]++
   }
   m.score = etat.score
@@ -135,6 +137,7 @@ export function mesurerNiveau({ niveau, parties, poses, reglages = REGLAGES }) {
     niveau, parties, poses: 0, bonus: 0, perdues: 0, score: 0,
     gains: Object.fromEntries(CAUSES.map((c) => [c, 0])),
     defisReussis: 0, defisRates: 0, surprises: { posee: 0, gagnee: 0, perdue: 0 },
+    defis: Object.fromEntries(GENRES_DEFI.map((g) => [g, { reussis: 0, rates: 0 }])),
   }
   for (let i = 0; i < parties; i++) {
     const m = jouer({ niveau, graine: 1000 * niveau + i + 1, poses, reglages })
@@ -145,6 +148,10 @@ export function mesurerNiveau({ niveau, parties, poses, reglages = REGLAGES }) {
     for (const c of CAUSES) t.gains[c] += m.gains[c]
     t.defisReussis += m.defisReussis
     t.defisRates += m.defisRates
+    for (const g of GENRES_DEFI) {
+      t.defis[g].reussis += m.defis[g].reussis
+      t.defis[g].rates += m.defis[g].rates
+    }
     for (const k of Object.keys(t.surprises)) t.surprises[k] += m.surprises[k]
   }
   t.posesParBonus = t.bonus ? t.poses / t.bonus : Infinity
@@ -160,6 +167,7 @@ export function rapport(t) {
     `  bonus : ${t.bonus}, une pièce posée sur ${t.posesParBonus === Infinity ? '-' : t.posesParBonus.toFixed(1)} en moyenne`,
     `  par cause (une pièce sur) : ${CAUSES.map((c) => `${c} ${t.gains[c]} (${par(t.gains[c])})`).join(', ')}`,
     `  défis : ${t.defisReussis} réussis, ${t.defisRates} ratés, taux de réussite ${(100 * t.tauxDefi).toFixed(0)} %`,
+    `  par sorte (réussis/finis) : ${GENRES_DEFI.map((g) => `${g} ${t.defis[g].reussis}/${t.defis[g].reussis + t.defis[g].rates}`).join(', ')}`,
     `  surprises : ${t.surprises.posee} posées, ${t.surprises.gagnee} gagnées, ${t.surprises.perdue} perdues`,
   ]
   return lignes.join('\n')

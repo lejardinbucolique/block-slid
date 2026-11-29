@@ -33,7 +33,23 @@ export {
   ajouterBonus,
   lireReserve,
 } from './bonus.js'
-export { GAINS, AU_CHOIX, CAUSES, nouveauDefi, compteSurprise, duNiveau, pointsMaxParPose, pointsMaxEnCoups } from './gains.js'
+export {
+  GAINS,
+  AU_CHOIX,
+  CAUSES,
+  GENRES_DEFI,
+  nouveauDefi,
+  defiSuivant,
+  avancerDefi,
+  issueDuDefi,
+  variantesDefi,
+  texteDefi,
+  melanger,
+  compteSurprise,
+  duNiveau,
+  pointsMaxParPose,
+  pointsMaxEnCoups,
+} from './gains.js'
 export {
   nouvellePartie,
   poser,

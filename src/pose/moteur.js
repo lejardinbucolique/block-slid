@@ -77,7 +77,7 @@ import { REGLAGES } from './reglages.js'
 import { piece, pieceSuivante } from './pieces.js'
 import { NIVEAU_PAR_DEFAUT, NIVEAU_DIFFICILE, NIVEAU_APERCU_JOUABLE, niveauValide, aideDuNiveau, poidsDesPieces } from './niveaux.js'
 import { SORTES, sorteValide, reserveVide, ajouterBonus, retirerBonus, lireReserve, RESERVE_MAX } from './bonus.js'
-import { AU_CHOIX, nouveauDefi, compteSurprise, gainsDeCoup, duNiveau } from './gains.js'
+import { AU_CHOIX, GENRES_DEFI, nouveauDefi, defiSuivant, avancerDefi, issueDuDefi, melanger, compteSurprise, gainsDeCoup, duNiveau } from './gains.js'
 import { LISTE, couleursDepart, couleursSuivantes, couleursDePieces, lireCouleurs } from './couleurs.js'
 import { versMasques } from './masques.js'
 import { videApres } from './scenario.js'
@@ -800,17 +800,12 @@ function gagner(e, enMain, { lignes, colonnes, casesDisparues, ligne, col, grill
     else gains[auChoix] = { cause: 'grilleVidee', sorte: possibles[Math.floor(aleatoire(e, 'hasardGains') * possibles.length)] }
   }
 
-  // Défi : les points gagnés depuis son début, tous comptés, dans les coups accordés.
-  const defi = { ...e.defi, coupsFaits: e.defi.coupsFaits + 1 }
-  let defiFini = null
-  if (e.score - defi.scoreDebut >= defi.points) {
-    defiFini = 'reussi'
-    gains.push({ cause: 'defi', sorte: 'supprimer' })
-  } else if (defi.coupsFaits >= defi.coups) {
-    defiFini = 'rate'
-  }
-  // Fini, réussi ou raté : un nouveau défi arrive aussitôt, compté à partir de maintenant.
-  e.defi = defiFini ? nouveauDefi(e.niveau, e.score, g) : defi
+  // Défi : ce que la pose lui rapporte, dans les coups accordés (points : tous ceux gagnés depuis son début).
+  const defi = avancerDefi(e.defi, { lignes: lignes.length, colonnes: colonnes.length, cases: casesDisparues.length }, e.score)
+  const defiFini = issueDuDefi(defi)
+  if (defiFini === 'reussi') gains.push({ cause: 'defi', sorte: 'supprimer' })
+  // Fini, réussi ou raté : un autre défi arrive aussitôt (BS70 : d'une autre sorte), compté à partir de maintenant.
+  e.defi = defiFini ? defiSuivant(defi, e.niveau, e.score, melanger(e.coups, e.score, e.hasardGains), g) : defi
 
   // Paliers de score : un par seuil franchi, un gros coup peut en franchir plusieurs.
   while (e.score >= e.palier) {
@@ -1027,8 +1022,14 @@ function lireInstantane(d, reglages) {
 function lireGains(d, reglages, entier) {
   const { defi, surprise } = d
   if (!entier(d.hasardGains, 0, 0xffffffff) || !entier(d.palier, 1) || !entier(d.choix, 0)) return null
-  if (!defi || typeof defi !== 'object' || !entier(defi.points, 1) || !entier(defi.coups, 1)) return null
-  if (!entier(defi.scoreDebut, 0, d.score) || !entier(defi.coupsFaits, 0, defi.coups - 1)) return null
+  if (!defi || typeof defi !== 'object' || !entier(defi.coups, 1)) return null
+  // Une partie d'avant BS70 n'a ni sorte ni progrès : son défi est « points » (sa cible s'appelait `points`).
+  const genre = defi.genre ?? 'points'
+  const cible = defi.genre === undefined ? defi.points : defi.cible
+  if (!GENRES_DEFI.includes(genre) || !entier(cible, 1) || !entier(defi.scoreDebut, 0, d.score) || !entier(defi.coupsFaits, 0, defi.coups - 1)) return null
+  // Les points d'un défi « points » se lisent sur le score : son progrès, s'il manque (partie d'avant BS70), s'en déduit.
+  const progres = defi.progres === undefined && genre === 'points' ? d.score - defi.scoreDebut : defi.progres
+  if (!entier(progres, 0)) return null
   if (surprise !== null) {
     if (!surprise || typeof surprise !== 'object') return null
     if (!entier(surprise.ligne, 0, reglages.lignes - 1) || !entier(surprise.col, 0, reglages.colonnes - 1)) return null
@@ -1036,7 +1037,7 @@ function lireGains(d, reglages, entier) {
   }
   return {
     hasardGains: d.hasardGains,
-    defi: { points: defi.points, coups: defi.coups, scoreDebut: defi.scoreDebut, coupsFaits: defi.coupsFaits },
+    defi: { genre, cible, coups: defi.coups, scoreDebut: defi.scoreDebut, coupsFaits: defi.coupsFaits, progres },
     palier: d.palier,
     surprise: surprise && { ligne: surprise.ligne, col: surprise.col, reste: surprise.reste },
     choix: d.choix,

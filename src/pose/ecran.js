@@ -50,6 +50,7 @@ import {
   centreEffacement,
   sensEffacement,
   tailleCellule,
+  texteDefi,
 } from './index.js'
 import { creerFond } from './fond.js'
 import { JEU_BLOCK_POSE, JEUX } from '../jeux.js'
@@ -564,10 +565,12 @@ export async function demarrerJeu() {
 
   function dessinerDefi() {
     const d = etat.defi
-    $('pose-defi-texte').textContent = `Défi : ${pluriel(d.points, 'point', 'points')} en ${pluriel(d.coups, 'coup', 'coups')}`
+    $('pose-defi-texte').textContent = `Défi : ${texteDefi(d)}`
     const reste = d.coups - d.coupsFaits
-    $('pose-defi-reste').textContent = `reste ${reste}`
-    const part = Math.min(1, Math.max(0, (etat.score - d.scoreDebut) / d.points))
+    // Le progrès d'un défi de points se lit sur le score (qui monte aussi hors des poses : la grille vidée).
+    const progres = d.genre === 'points' ? etat.score - d.scoreDebut : d.progres
+    $('pose-defi-reste').textContent = d.genre === 'points' ? `reste ${reste}` : `${Math.min(progres, d.cible)}/${d.cible} · reste ${reste}`
+    const part = Math.min(1, Math.max(0, progres / d.cible))
     $('pose-defi-jauge').style.width = `${Math.round(part * 100)}%`
   }
 

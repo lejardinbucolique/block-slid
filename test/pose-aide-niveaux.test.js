@@ -25,6 +25,7 @@ import {
   exporterPartie,
   importerPartie,
   nouveauDefi,
+  variantesDefi,
   reserveInitiale,
 } from '../src/pose/index.js'
 import { tirageGaranti, mainPosable, mainEfface } from '../src/pose/tirage-garanti.js'
@@ -318,12 +319,12 @@ test('changerNiveau : les tirages suivants et le défi suivant suivent le nouvea
   assert.equal(apres.niveau, 1)
   assert.equal(apres.dernierCoup.mainRemplacee, true, 'la garantie du niveau 1 joue dans la partie commencée au niveau 10')
   assert.equal(poser(depart, 0, 0, 0).dernierCoup.mainRemplacee, false)
-  assert.deepEqual([apres.defi.points, apres.defi.coups], [depart.defi.points, depart.defi.coups], "le défi en cours ne change pas avant d'être fini")
+  assert.deepEqual([apres.defi.cible, apres.defi.coups], [depart.defi.cible, depart.defi.coups], "le défi en cours ne change pas avant d'être fini")
   // Un défi fini : le suivant est celui du niveau réglé.
-  const fini = { ...facile, defi: { ...facile.defi, points: 1, scoreDebut: 0 } }
+  const fini = { ...facile, defi: { ...facile.defi, cible: 1, scoreDebut: 0 } }
   const suivant = poser(fini, 0, 0, 0)
   assert.equal(suivant.dernierCoup.defiFini, 'reussi')
-  assert.equal(suivant.defi.points, nouveauDefi(1, 0).points)
+  assert.ok(variantesDefi(suivant.defi.genre, 1).some(([cible, coups]) => cible === suivant.defi.cible && coups === suivant.defi.coups), 'une variante du niveau 1')
 })
 
 test("changerNiveau : annuler un coup ne ramène pas l'ancien niveau, et la partie gardée porte le niveau réglé", () => {

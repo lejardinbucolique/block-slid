@@ -21,6 +21,13 @@ import {
   piece,
   pieceSuivante,
   nouveauDefi,
+  variantesDefi,
+  defiSuivant,
+  avancerDefi,
+  issueDuDefi,
+  texteDefi,
+  melanger,
+  GENRES_DEFI,
   compteSurprise,
   duNiveau,
   pointsMaxParPose,
@@ -47,6 +54,10 @@ const NIVEAUX = Array.from({ length: NIVEAU_MAX - NIVEAU_MIN + 1 }, (_, i) => NI
 const BLOCS = ['bloc.0', 'bloc.0', 'bloc.0']
 const VIDE = '..........'
 const enBas = (...rangees) => [...Array(10 - rangees.length).fill(VIDE), ...rangees]
+// Le défi est-il l'une des variantes de sa sorte à ce niveau ?
+const estUneVariante = (d, niveau) => variantesDefi(d.genre, niveau).some(([cible, coups]) => cible === d.cible && coups === d.coups)
+// Seul le défi « points » se tire : le défi qui suit est de la même sorte (pour mesurer ce qu'il rapporte).
+const SEULEMENT_POINTS = { ...REGLAGES, gains: { ...GAINS, genresDefi: ['points'] } }
 const causes = (etat) => etat.dernierCoup.gains.map((g) => g.cause)
 const gain = (etat, cause) => etat.dernierCoup.gains.find((g) => g.cause === cause)
 
@@ -55,7 +66,7 @@ function partie(options = {}) {
   return depuisTexte({
     enCours: BLOCS,
     suivantes: BLOCS,
-    defi: { points: 1e9, coups: 1e6, scoreDebut: 0, coupsFaits: 0 },
+    defi: { cible: 1e9, coups: 1e6, scoreDebut: 0, coupsFaits: 0 },
     palier: 1e9,
     ...options,
   })
@@ -214,19 +225,19 @@ const DAMIER_PLEIN = Array.from({ length: 10 }, (_, l) => (l % 2 ? '.#.#.#.#.#' 
 test('le défi : un par partie, du niveau, affiché par etat.defi', () => {
   for (const niveau of NIVEAUX) {
     const e = nouvellePartie({ graine: 3, niveau })
-    const [points, coups] = GAINS.defis[niveau - 1]
-    assert.deepEqual(e.defi, { points, coups, scoreDebut: 0, coupsFaits: 0 })
+    const [cible, coups] = GAINS.defis[niveau - 1]
+    assert.deepEqual(e.defi, { genre: 'points', cible, coups, scoreDebut: 0, coupsFaits: 0, progres: 0 }, 'le premier défi est « points »')
     assert.deepEqual(e.defi, nouveauDefi(niveau, 0))
   }
-  assert.equal(nouvellePartie({ graine: 3, niveau: 99 }).defi.points, GAINS.defis[0][0], 'un niveau illisible retombe sur le niveau 1')
+  assert.equal(nouvellePartie({ graine: 3, niveau: 99 }).defi.cible, GAINS.defis[0][0], 'un niveau illisible retombe sur le niveau 1')
 })
 
 test('défi réussi : points de tous les coups depuis son début, supprimer en gain, nouveau défi aussitôt', () => {
   // 3 points en 5 coups : trois blocs d'un point chacun suffisent.
-  let e = partie({ defi: { points: 3, coups: 5, scoreDebut: 0, coupsFaits: 0 } })
+  let e = partie({ reglages: SEULEMENT_POINTS, defi: { cible: 3, coups: 5, scoreDebut: 0, coupsFaits: 0 } })
   e = poser(e, 0, 0, 0)
   assert.equal(e.dernierCoup.defiFini, null)
-  assert.deepEqual(e.defi, { points: 3, coups: 5, scoreDebut: 0, coupsFaits: 1 })
+  assert.deepEqual(e.defi, { genre: 'points', cible: 3, coups: 5, scoreDebut: 0, coupsFaits: 1, progres: 1 })
   e = poser(e, 1, 0, 1)
   assert.deepEqual(causes(e), [])
   e = poser(e, 2, 0, 2)
@@ -234,25 +245,28 @@ test('défi réussi : points de tous les coups depuis son début, supprimer en g
   assert.deepEqual(gain(e, 'defi'), { cause: 'defi', sorte: 'supprimer', ajoute: true })
   assert.equal(e.reserve.supprimer, 1)
   // Un nouveau défi, compté à partir d'ici.
-  assert.deepEqual(e.defi, { ...nouveauDefi(1, e.score), scoreDebut: 3, coupsFaits: 0 })
+  assert.equal(e.defi.genre, 'points')
+  assert.ok(estUneVariante(e.defi, 1))
+  assert.equal(e.defi.scoreDebut, 3)
+  assert.equal(e.defi.coupsFaits, 0)
 })
 
 test('défi réussi sur les points d\'un effacement, bien plus que ceux d\'une pose simple', () => {
-  const e = poser(partie({ rangees: enBas('#########.'), defi: { points: 100, coups: 2, scoreDebut: 0, coupsFaits: 0 } }), 0, 9, 9)
+  const e = poser(partie({ rangees: enBas('#########.'), defi: { cible: 100, coups: 2, scoreDebut: 0, coupsFaits: 0 } }), 0, 9, 9)
   assert.ok(e.dernierCoup.points >= 100)
   assert.equal(e.dernierCoup.defiFini, 'reussi')
   assert.ok(causes(e).includes('defi'))
 })
 
 test('défi raté : rien ne se perd, un nouveau défi arrive aussitôt, ses points repartent de zéro', () => {
-  let e = partie({ defi: { points: 100000, coups: 2, scoreDebut: 0, coupsFaits: 0 }, reserve: { ...reserveVide(), supprimer: 2 } })
+  let e = partie({ reglages: SEULEMENT_POINTS, defi: { cible: 100000, coups: 2, scoreDebut: 0, coupsFaits: 0 }, reserve: { ...reserveVide(), supprimer: 2 } })
   e = poser(e, 0, 0, 0)
   assert.equal(e.dernierCoup.defiFini, null)
   e = poser(e, 1, 0, 1)
   assert.equal(e.dernierCoup.defiFini, 'rate')
   assert.deepEqual(causes(e), [])
   assert.deepEqual(e.reserve, { ...reserveVide(), supprimer: 2 }, 'rien n\'est retiré')
-  assert.deepEqual(e.defi, { ...nouveauDefi(1, e.score), coupsFaits: 0 })
+  assert.ok(estUneVariante(e.defi, 1))
   assert.equal(e.defi.scoreDebut, e.score)
   // Les deux points déjà gagnés ne comptent pas pour le défi suivant.
   e = poser(e, 2, 0, 2)
@@ -261,7 +275,7 @@ test('défi raté : rien ne se perd, un nouveau défi arrive aussitôt, ses poin
 })
 
 test('défi réussi au plafond de la réserve : le gain est perdu, sans erreur', () => {
-  const e = poser(partie({ defi: { points: 1, coups: 3, scoreDebut: 0, coupsFaits: 0 }, reserve: { ...reserveVide(), supprimer: RESERVE_MAX } }), 0, 0, 0)
+  const e = poser(partie({ defi: { cible: 1, coups: 3, scoreDebut: 0, coupsFaits: 0 }, reserve: { ...reserveVide(), supprimer: RESERVE_MAX } }), 0, 0, 0)
   assert.deepEqual(gain(e, 'defi'), { cause: 'defi', sorte: 'supprimer', ajoute: false })
   assert.equal(e.reserve.supprimer, RESERVE_MAX)
 })
@@ -296,7 +310,7 @@ test('palier : changer tous les 30 000 points au niveau 1, et le prochain palier
   const P = duNiveau(GAINS.palier, 1)
   assert.equal(P, 30000)
   assert.equal(nouvellePartie({ graine: 1 }).palier, P)
-  const e = poser(partie({ rangees: enBas('#########.'), score: P - 50, palier: P, defi: { points: 1e9, coups: 1e6, scoreDebut: P - 50, coupsFaits: 0 } }), 0, 9, 9)
+  const e = poser(partie({ rangees: enBas('#########.'), score: P - 50, palier: P, defi: { cible: 1e9, coups: 1e6, scoreDebut: P - 50, coupsFaits: 0 } }), 0, 9, 9)
   assert.ok(e.score >= P)
   assert.deepEqual(gain(e, 'palier'), { cause: 'palier', sorte: 'changer', palier: P, ajoute: true })
   assert.equal(e.reserve.changer, 1)
@@ -311,13 +325,13 @@ test('palier : plus loin quand le niveau monte, et chaque niveau avance de son p
   const P = duNiveau(GAINS.palier, 10)
   assert.equal(P, 75000)
   assert.equal(nouvellePartie({ graine: 1, niveau: 10 }).palier, P)
-  const e = poser(partie({ niveau: 10, rangees: enBas('#########.'), score: P - 50, palier: P, defi: { points: 1e9, coups: 1e6, scoreDebut: P - 50, coupsFaits: 0 } }), 0, 9, 9)
+  const e = poser(partie({ niveau: 10, rangees: enBas('#########.'), score: P - 50, palier: P, defi: { cible: 1e9, coups: 1e6, scoreDebut: P - 50, coupsFaits: 0 } }), 0, 9, 9)
   assert.equal(e.palier, 2 * P)
 })
 
 test('un gros coup qui franchit deux paliers donne deux bonus', () => {
   const reglages = { ...REGLAGES, gains: { ...GAINS, palier: 50, pointsGrilleVidee: 0 } }
-  const e = poser(partie({ reglages, rangees: enBas('#########.'), score: 20, palier: 50, defi: { points: 1e9, coups: 1e6, scoreDebut: 20, coupsFaits: 0 } }), 0, 9, 9)
+  const e = poser(partie({ reglages, rangees: enBas('#########.'), score: 20, palier: 50, defi: { cible: 1e9, coups: 1e6, scoreDebut: 20, coupsFaits: 0 } }), 0, 9, 9)
   assert.ok(e.score >= 100 && e.score < 150, `score ${e.score}`)
   const paliers = e.dernierCoup.gains.filter((g) => g.cause === 'palier')
   assert.deepEqual(paliers.map((g) => g.palier), [50, 100])
@@ -461,7 +475,7 @@ test('annuler un coup retire ce qu\'il avait rapporté, défi, palier, choix et 
   const avant = partie({
     rangees: enBas('#########.'),
     surprise: { ligne: 9, col: 0, reste: 5 },
-    defi: { points: 50, coups: 3, scoreDebut: 0, coupsFaits: 0 },
+    defi: { cible: 50, coups: 3, scoreDebut: 0, coupsFaits: 0 },
     score: 10,
     palier: 50,
     reserve: { ...reserveVide(), annuler: 1 },
@@ -547,7 +561,7 @@ test('plusieurs gains dans un coup entrent dans la réserve, chacun plafonné à
 })
 
 test('un coup sans gain : liste vide, état du défi avancé, rien d\'autre ne bouge', () => {
-  const e = poser(partie({ defi: { points: 100000, coups: 9, scoreDebut: 0, coupsFaits: 0 } }), 0, 0, 0)
+  const e = poser(partie({ defi: { cible: 100000, coups: 9, scoreDebut: 0, coupsFaits: 0 } }), 0, 0, 0)
   assert.deepEqual(e.dernierCoup.gains, [])
   assert.equal(e.dernierCoup.defiFini, null)
   assert.equal(e.dernierCoup.surprise, null)
@@ -566,14 +580,14 @@ test('la partie exportée porte le défi, le palier, la surprise, les choix et l
   const e = partie({
     surprise: { ligne: 9, col: 0, reste: 5 },
     rangees: enBas('#.........'),
-    defi: { points: 800, coups: 8, scoreDebut: 0, coupsFaits: 2 },
+    defi: { cible: 800, coups: 8, scoreDebut: 0, coupsFaits: 2 },
     score: 120,
     palier: 50000,
     choix: 2,
     enCours: ['bloc.0', 'bloc.0', 'bloc.0'],
   })
   const d = exporterPartie(e)
-  assert.deepEqual(d.defi, { points: 800, coups: 8, scoreDebut: 0, coupsFaits: 2 })
+  assert.deepEqual(d.defi, { genre: 'points', cible: 800, coups: 8, scoreDebut: 0, coupsFaits: 2, progres: 0 })
   assert.deepEqual(d.surprise, { ligne: 9, col: 0, reste: 5 })
   assert.equal(d.palier, 50000)
   assert.equal(d.choix, 2)
@@ -582,7 +596,7 @@ test('la partie exportée porte le défi, le palier, la surprise, les choix et l
 })
 
 test('la partie exportée garde la pièce qui porte la surprise, et l\'annulation avec ses gains', () => {
-  let e = partie({ enCours: [{ id: 'bloc.0', surprise: { ligne: 0, col: 0 } }, 'bloc.0', 'bloc.0'], rangees: enBas('#########.'), defi: { points: 100, coups: 3, scoreDebut: 0, coupsFaits: 0 } })
+  let e = partie({ enCours: [{ id: 'bloc.0', surprise: { ligne: 0, col: 0 } }, 'bloc.0', 'bloc.0'], rangees: enBas('#########.'), defi: { cible: 100, coups: 3, scoreDebut: 0, coupsFaits: 0 } })
   let d = JSON.parse(JSON.stringify(exporterPartie(e)))
   assert.deepEqual(d.enCours[0].surprise, { ligne: 0, col: 0 })
   assert.deepEqual(exporterPartie(importerPartie(d)), d)
@@ -595,7 +609,7 @@ test('la partie exportée garde la pièce qui porte la surprise, et l\'annulatio
   // Relancée, la partie peut toujours annuler, avec ses gains.
   const retour = annulerCoup({ ...lue, reserve: { ...lue.reserve, annuler: 1 } })
   assert.ok(retour)
-  assert.deepEqual(retour.defi, { points: 100, coups: 3, scoreDebut: 0, coupsFaits: 0 })
+  assert.deepEqual(retour.defi, { genre: 'points', cible: 100, coups: 3, scoreDebut: 0, coupsFaits: 0, progres: 0 })
 })
 
 test('une partie jouée longtemps se garde et se relit à l\'identique', () => {
@@ -611,7 +625,9 @@ test('import : les données de gains incohérentes sont refusées (null)', () =>
   const cas = {
     'schéma 3': (d) => { d.schema = 3 },
     'défi manquant': (d) => { delete d.defi },
-    'défi sans points': (d) => { d.defi.points = 0 },
+    'défi sans cible': (d) => { d.defi.cible = 0 },
+    'défi de sorte inconnue': (d) => { d.defi.genre = 'inconnue' },
+    'défi sans progrès (autre sorte)': (d) => { d.defi.genre = 'lignes'; delete d.defi.progres },
     'défi commencé dans le futur': (d) => { d.defi.scoreDebut = d.score + 1 },
     'défi déjà fini': (d) => { d.defi.coupsFaits = d.defi.coups },
     'palier déjà dépassé': (d) => { d.score = 60000; d.palier = 50000 },

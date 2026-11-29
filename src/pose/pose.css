@@ -159,7 +159,7 @@
 #pose-defi {
   grid-area: defi;
   justify-self: center;
-  width: min(100%, 17rem);
+  width: min(100%, 24rem);
   display: flex;
   flex-direction: column;
   gap: 3px;
@@ -167,7 +167,7 @@
   font-size: .85rem;
   text-align: center;
 }
-#pose-defi-texte { font-weight: 700; font-variant-numeric: tabular-nums; }
+#pose-defi-texte { font-weight: 700; font-variant-numeric: tabular-nums; text-wrap: balance; }
 #pose-defi-barre {
   position: relative;
   height: 1.15rem;
