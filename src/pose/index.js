@@ -1,7 +1,8 @@
 export { REGLAGES, REGLAGES_EN_JEU, EFFORT_EN_JEU, PLAFOND_SERIE } from './reglages.js'
 export { FORMES, CATALOGUE, piece, pieceSuivante, LIGNES_MAX_PAR_COUP, COLONNES_MAX_PAR_COUP } from './pieces.js'
-export { NIVEAU_MIN, NIVEAU_MAX, NIVEAU_PAR_DEFAUT, POIDS_NIVEAUX, NIVEAU_DIFFICILE, NIVEAU_APERCU_JOUABLE, aideDuNiveau, hostiliteDuNiveau, rangDuNiveau, AIDES, HOSTILITES, RANGS, COUVERTURES, ETALEMENTS, PIEGES, GLOUTONS, GROS, TAILLES, RECHERCHES, GROS_COUPS, GROS_COUPS_MAX, grosCoupDuNiveau, couvertureDuNiveau, etalementDuNiveau, piegeDuNiveau, gloutonDuNiveau, grosDuNiveau, tailleDuNiveau, rechercheDuNiveau, niveauValide, poidsDesPieces } from './niveaux.js'
+export { NIVEAU_MIN, NIVEAU_MAX, NIVEAU_PAR_DEFAUT, POIDS_NIVEAUX, NIVEAU_DIFFICILE, NIVEAU_APERCU_JOUABLE, aideDuNiveau, hostiliteDuNiveau, rangDuNiveau, AIDES, HOSTILITES, RANGS, COUVERTURES, ETALEMENTS, PIEGES, GLOUTONS, GROS, TAILLES, RECHERCHES, GROS_COUPS, GROS_COUPS_MAX, PLANS, EMBOITEMENTS, grosCoupDuNiveau, planDuNiveau, emboitementDuNiveau, couvertureDuNiveau, etalementDuNiveau, piegeDuNiveau, gloutonDuNiveau, grosDuNiveau, tailleDuNiveau, rechercheDuNiveau, niveauValide, poidsDesPieces } from './niveaux.js'
 export { planifier, scenarioDepuis, rejouer, videApres, grosCoups } from './scenario.js'
+export { plans, coupsSimples, emboitements } from './emboitement.js'
 export { tirerPieces } from './tirage.js'
 export {
   TOLERANCE_HORS_GRILLE,

@@ -67,7 +67,9 @@
 // Gros coups (BS67, scenario.js : grosCoups) : quand la grille réelle permet d'effacer beaucoup de lignes d'un coup (barres
 // longues sur des lignes presque pleines), la main qui arrive, et la main neuve du bonus changer, en contiennent la pièce : les
 // pièces les moins utiles de la main lui cèdent la place, le scénario se refait avec elles pour pièces imposées. Sans
-// reglages.grosCoups, ou sans reglages.scenario, rien de tel.
+// reglages.grosCoups, ou sans reglages.scenario, rien de tel. BS71 : aux niveaux faciles la main regarde la grille de plus près (emboitement.js) :
+// une ligne presque pleine suffit au niveau 1, des plans de deux ou trois pièces comblent ensemble ce qui manque à une bande de lignes,
+// des pièces épousent les creux (barre debout dans un puits, T ou Z dans une poche) ; l'aide s'estompe jusqu'au niveau 6.
 //
 // Fin de partie : bloquee(etat) dit seulement qu'aucune pièce en main ne tient nulle
 // part, et piecesJouables(etat) lesquelles tiennent. La partie n'est perdue

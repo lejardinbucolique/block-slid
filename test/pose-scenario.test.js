@@ -45,6 +45,8 @@ import {
   couvertureDuNiveau,
   changerNiveau,
   grosCoupDuNiveau,
+  planDuNiveau,
+  emboitementDuNiveau,
 } from '../src/pose/index.js'
 import { placerMain, gloutonSeBloque, candidatsDepuis } from '../src/pose/scenario.js'
 import { mainPosable } from '../src/pose/tirage-garanti.js'
@@ -396,8 +398,9 @@ test('suivre le scénario : la grille se vide, sans jamais s\'en écarter, à ch
       assert.ok(!bloquee(e), `niveau ${niveau}, pose ${n} : jamais bloqué`)
       const apres = poser(e, coup.index, coup.pose.l, coup.pose.k)
       assert.ok(apres, `niveau ${niveau}, pose ${n} : la pose du témoin tient`)
-      // La main n'est remplacée que pour un gros coup (BS67) que la grille offre : la main neuve le contient.
-      if (apres.dernierCoup.mainRemplacee) {
+      // La main n'est remplacée que pour un gros coup (BS67) que la grille offre : la main neuve le contient. Aux niveaux faciles (BS71) elle
+      // l'est aussi pour un plan de plusieurs pièces ou une pièce qui épouse un creux : voir test/pose-emboitement.test.js.
+      if (apres.dernierCoup.mainRemplacee && planDuNiveau(niveau) === 1 && emboitementDuNiveau(niveau) === 0) {
         const main = apres.enCours.filter(Boolean).map((x) => x.id)
         assert.ok(effaceMax(grilleDe(apres), main) >= grosCoupDuNiveau(niveau), `niveau ${niveau}, pose ${n} : main remplacée sans gros coup, ${main}`)
       }
@@ -780,7 +783,8 @@ test('le scénario en jeu : les réglages de l\'appareil cherchent à effort ré
 // --- Tirages de référence du scénario -----------------------------------------------------------
 
 // Les mains et aperçus des premiers tours de parties jouées de façon fixe, résumés par un hachage. Relevés lors de BS63, recalés en BS67
-// (les gros coups changent les mains qui arrivent sur une grille qui en offre) : un
+// (les gros coups changent les mains qui arrivent sur une grille qui en offre), puis en BS71 pour les niveaux 1 à 5 seulement (la main suit
+// les plans et les emboîtements) : les niveaux 6 à 10 sont restés tels que BS67 les rendait. Un
 // changement du scénario ou de ses tables doit être voulu, puis les valeurs de AVANT recalées ici
 // (REGENERER=1 node --test test/pose-scenario.test.js les affiche).
 function empreinte(niveau, graine) {
@@ -799,11 +803,11 @@ function empreinte(niveau, graine) {
 }
 
 const AVANT = {
-  1: { h: 2777090435, tours: 213 },
-  2: { h: 1459737217, tours: 240 },
-  3: { h: 1084232513, tours: 217 },
-  4: { h: 1186505863, tours: 188 },
-  5: { h: 1970669121, tours: 249 },
+  1: { h: 1531379246, tours: 276 },
+  2: { h: 323388012, tours: 325 },
+  3: { h: 913274390, tours: 304 },
+  4: { h: 342422789, tours: 159 },
+  5: { h: 3384719838, tours: 175 },
   6: { h: 3855225633, tours: 97 },
   7: { h: 1289957804, tours: 58 },
   8: { h: 1130749173, tours: 50 },

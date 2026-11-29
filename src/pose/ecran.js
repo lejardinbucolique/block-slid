@@ -88,7 +88,7 @@ const RANGEES_MAX = LIGNES_MAX_PAR_COUP
 const MARGE_LATERALE_PX = 8
 const CADRE_PX = 5
 // La pièce tirée s'affiche au-dessus du doigt : de combien de cases, entre son bord bas et lui.
-const DECALAGE_DOIGT_CASES = 1.15
+const DECALAGE_DOIGT_CASES = 1.8
 // Durées des étapes d'un coup, en ms : juste de quoi les voir, pour que la chaîne reste vive.
 const DUREE_POSE_MS = 140
 const DUREE_EFFACE_MS = 300

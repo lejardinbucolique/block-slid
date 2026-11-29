@@ -135,7 +135,7 @@ async function main() {
       await evalJs(`import('./src/pose/index.js').then((m) => { for (let i = 0; i < ${Number(process.env.CHAUFFE ?? 25)}; i++) m.nouvellePartie({ niveau: ${NIVEAU}, graine: 100 + i, reserve: m.reserveInitiale() }); return 1 })`)
       const gm = await geom(); const e = gm.emp[2]
       const x0 = e.x + e.w / 2, y0 = e.y + e.h / 2
-      const cx = gm.g.x + 4.5 * gm.cell, cy = gm.g.y + 0.5 * gm.cell + 1.15 * gm.cell // une case vide en haut de la grille
+      const cx = gm.g.x + 4.5 * gm.cell, cy = gm.g.y + 0.5 * gm.cell + 1.8 * gm.cell // une case vide en haut de la grille
       await toucher('touchStart', x0, y0); await attendre(300)
       for (let s = 1; s <= 24; s++) { await toucher('touchMove', x0 + ((cx - x0) * s) / 24, y0 + ((cy - y0) * s) / 24); await attendre(8) }
       await attendre(300)

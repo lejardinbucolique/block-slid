@@ -27,9 +27,10 @@
 // Tout le hasard vient de `aleatoire()`.
 
 import { CATALOGUE, piece } from './pieces.js'
-import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, rangDuNiveau, grosCoupDuNiveau, GROS_COUPS_MAX } from './niveaux.js'
+import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, rangDuNiveau, grosCoupDuNiveau, planDuNiveau, emboitementDuNiveau, GROS_COUPS_MAX } from './niveaux.js'
 import { infos, versMasques, poserEn, nombreDeBits, rang, tientEn } from './masques.js'
 import { fragilite, manques, effacements } from './tirage-garanti.js'
+import { coupsSimples, plans, emboitements, poserEmboitement } from './emboitement.js'
 
 // Une pièce qui isole une case libre (aucun voisin libre) pèse ce facteur de moins, par case isolée : elle condamne
 // un bloc d'une case.
@@ -463,50 +464,100 @@ function meilleurCoup(rangees, ids, dim) {
   return meilleur
 }
 
-// Les gros coups de la grille (BS67, niveaux.js : GROS_COUPS) : si une pièce du catalogue y efface d'un coup au moins le seuil du
-// niveau en lignes et colonnes (une barre longue sur des lignes presque pleines), la main doit en contenir une qui le fait aussi bien.
+// Les gros coups de la grille (BS67, niveaux.js : GROS_COUPS) et ce qui lui manque (BS71, emboitement.js). Sur la grille réelle, la
+// main qui arrive doit contenir de quoi la finir : d'abord le coup (une pièce, ou un plan de PLANS[niveau] pièces au plus qui comblent
+// ensemble une bande de lignes presque pleines) qui rapporte le plus de points en effaçant au moins le seuil du niveau en lignes et
+// colonnes, puis, à son tour, le coup qui rapporte le plus sur la grille que le premier laisse (GROS_COUPS_MAX coups au plus), puis
+// jusqu'à EMBOITEMENTS[niveau] pièces qui épousent un creux de la grille (un puits, une poche en T ou en Z), dans les places qui restent.
 // `main` : les pièces déjà en main (leurs identifiants), `nombre` : la taille de la main une fois complète (au moins celle de `main`,
-// les places en plus sont libres). Une pièce de la main qui fait aussi bien est gardée ; sinon la meilleure pièce du catalogue vient
-// dans une place libre, à défaut à la place de la pièce de la main qui sert le moins sur la grille d'aujourd'hui. La suite se fait en
-// chaîne, au plus GROS_COUPS_MAX fois : le deuxième gros coup se cherche sur la grille que le premier laisse.
-// Rend null s'il n'y a rien à changer, ou si la main changée ne se poserait plus en entier ; sinon
-// { main, imposees } : la main au complet (celle d'avant, ses places changées, les pièces en plus au bout), et pour les pièces
-// imposées leur place { id, l, k } où elles font leur gros coup (un conseil pour le scénario).
+// les places en plus sont libres). Une pièce de la main qui sert est gardée ; à égalité de points avec le meilleur coup, on prend
+// celui qui demande le moins de pièces nouvelles. Ce qui manque vient dans une place libre, à défaut à la place de la pièce de la main
+// qui sert le moins sur la grille d'aujourd'hui.
+// Rend null s'il n'y a rien à changer, ou si la main changée ne se poserait plus en entier (alors les dernières pièces imposées sont
+// retirées une à une, tant qu'il en reste) ; sinon { main, imposees } : la main au complet (celle d'avant, ses places changées, les pièces
+// en plus au bout), et pour les pièces imposées leur place { id, l, k, effaces, gain, cases, points } où elles font leur coup, dans
+// l'ordre où elles se posent (un conseil pour le scénario).
 export function grosCoups({ grille, niveau, main, nombre = main.length }) {
   const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
   const seuil = grosCoupDuNiveau(niveau)
+  const piecesMax = planDuNiveau(niveau)
+  const emboites = emboitementDuNiveau(niveau)
   const rangees = versMasques(grille)
-  const catalogue = CATALOGUE.map((p) => p.id)
   const gardees = new Set()
   const imposees = []
+  const libres = () => nombre - gardees.size - imposees.length
+  const chez = (id, prises = []) => main.findIndex((x, i) => x === id && !gardees.has(i) && !prises.includes(i))
   let g = rangees
-  for (let tour = 0; tour < GROS_COUPS_MAX && gardees.size + imposees.length < nombre; tour++) {
-    const meilleur = meilleurCoup(g, catalogue, dim)
-    if (meilleur === null || meilleur.effaces < seuil) break
-    const libres = main.map((_, i) => i).filter((i) => !gardees.has(i))
-    const chez = meilleurCoup(g, libres.map((i) => main[i]), dim)
-    let coup = meilleur
-    if (chez !== null && chez.effaces >= meilleur.effaces) {
-      gardees.add(libres.find((i) => main[i] === chez.id))
-      coup = chez
-    } else {
-      imposees.push(meilleur)
+  for (let tour = 0; tour < GROS_COUPS_MAX && libres() > 0; tour++) {
+    const candidats = []
+    for (const c of [...coupsSimples(g, dim, seuil), ...plans(g, dim, piecesMax, seuil)]) {
+      if (c.poses.length > libres()) continue
+      // Les pièces de la main qui servent déjà au plan, et celles qu'il faut ajouter.
+      const prises = []
+      const neuves = []
+      for (const x of c.poses) {
+        const i = chez(x.id, prises)
+        if (i >= 0) prises.push(i)
+        else neuves.push(x)
+      }
+      candidats.push({
+        ...c,
+        prises,
+        neuves,
+        gain: c.poses.reduce((t, x) => t + x.gain, 0),
+        cases: c.poses.reduce((t, x) => t + x.cases, 0),
+        petite: Math.min(...c.poses.map((x) => x.cases)),
+      })
     }
-    g = poserEn(g, infos(coup.id), coup.l, coup.k, dim.plein)
+    if (candidats.length === 0) break
+    // Le plus de points des cases effacées ; à égalité la grille la plus nette (le moins de cases posées, comme BS67), puis les plus
+    // grosses pièces (la plus petite du plan la plus grande), puis le moins de pièces.
+    const mieux = (a, b) => {
+      if (b.gain !== a.gain) return b.gain > a.gain
+      if (b.cases !== a.cases) return b.cases < a.cases
+      if (b.petite !== a.petite) return b.petite > a.petite
+      return b.poses.length < a.poses.length
+    }
+    const meilleur = candidats.reduce((a, b) => (mieux(a, b) ? b : a))
+    let choix = meilleur
+    for (const c of candidats) {
+      if (c.gain < meilleur.gain) continue
+      if (c.neuves.length < choix.neuves.length || (c.neuves.length === choix.neuves.length && mieux(choix, c))) choix = c
+    }
+    choix.prises.forEach((i) => gardees.add(i))
+    imposees.push(...choix.neuves)
+    g = choix.apres
+  }
+  // Les creux de la grille : des pièces qui les épousent, dans les places qui restent.
+  for (let n = 0; n < emboites && libres() > 0; n++) {
+    const liste = emboitements(g, dim).sort((a, b) => b.cases - a.cases || a.ouverts - b.ouverts)
+    if (liste.length === 0) break
+    // Une pièce de la main qui épouse presque aussi bien (une case de moins au plus) fait l'affaire.
+    const servie = liste.find((e) => e.cases >= liste[0].cases - 1 && chez(e.id) >= 0)
+    const e = servie ?? liste[0]
+    const i = chez(e.id)
+    if (i >= 0) gardees.add(i)
+    else imposees.push({ id: e.id, l: e.l, k: e.k, effaces: 0, gain: 0, cases: e.cases, points: e.cases, emboitement: true })
+    g = poserEmboitement(g, e, dim)
   }
   if (imposees.length === 0) return null
   // Les places de la main qui cèdent : d'abord les places libres, puis les pièces qui servent le moins sur la grille d'aujourd'hui
-  // (celles qui effacent le moins, à égalité les dernières).
-  const utilite = (i) => meilleurCoup(rangees, [main[i]], dim)?.effaces ?? 0
+  // (celles qui effacent le moins, celles qui épousent un creux comptent un peu ; à égalité les dernières).
+  const creux = new Set(emboites > 0 ? emboitements(rangees, dim).map((e) => e.id) : [])
+  const utilite = (i) => (meilleurCoup(rangees, [main[i]], dim)?.effaces ?? 0) + (creux.has(main[i]) ? 0.5 : 0)
   const cedent = main.map((_, i) => i).filter((i) => !gardees.has(i)).sort((a, b) => utilite(a) - utilite(b) || b - a)
-  const nouvelle = main.slice()
-  imposees.forEach((x, j) => {
-    if (j < nombre - main.length) nouvelle.push(x.id)
-    else nouvelle[cedent[j - (nombre - main.length)]] = x.id
-  })
-  const posee = placerMain(rangees, nouvelle, dim, () => 0, imposees.map(({ id, l, k }) => ({ id, l, k })))
-  if (posee === null || posee.epuise) return null
-  return { main: nouvelle, imposees }
+  // Les pièces imposées une à une retirées tant que la main ne se pose pas en entier.
+  for (let m = imposees.length; m > 0; m--) {
+    const gardes = imposees.slice(0, m)
+    const nouvelle = main.slice()
+    gardes.forEach((x, j) => {
+      if (j < nombre - main.length) nouvelle.push(x.id)
+      else nouvelle[cedent[j - (nombre - main.length)]] = x.id
+    })
+    const posee = placerMain(rangees, nouvelle, dim, () => 0, gardes.map(({ id, l, k }) => ({ id, l, k })))
+    if (posee !== null && !posee.epuise) return { main: nouvelle, imposees: gardes }
+  }
+  return null
 }
 
 // --- Le joueur glouton -------------------------------------------------------------------

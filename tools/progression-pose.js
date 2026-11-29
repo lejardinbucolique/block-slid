@@ -27,14 +27,14 @@ if (process.send) {
     enfant.on('error', reject)
     enfant.send({ niveau, parties, plafond })
   })))
-  console.log('niveau | pertes/1000 poses | survie méd. (min) | bloquées | remplissage | effacés/pose | cases/pièce | mains qui effacent | mains remplacées | fin de tour ms | main finit (atteignable) | avec aperçu')
+  console.log('niveau | pertes/1000 poses | survie méd. (min) | bloquées | remplissage | effacés/pose | cases/pièce | ≤ 2 cases | T et Z | points/pose | mains qui effacent | mains remplacées | fin de tour ms | main finit (atteignable) | avec aperçu')
   let precedent = null
   for (const m of resultats) {
     const marche = precedent === null ? '' : ` (x${(m.pertesPourMille / precedent).toFixed(2)})`
     precedent = m.pertesPourMille || precedent
     console.log([
       String(m.niveau).padStart(6), `${m.pertesPourMille.toFixed(2)}${marche}`, `${m.mediane} (${m.min})`, `${m.bloquees}/${m.parties}`, m.remplissage.toFixed(1),
-      m.effacesParPose.toFixed(3), m.casesParPiece.toFixed(2), `${(100 * m.mainsQuiEffacent).toFixed(0)} %`, `${m.remplacees}/${m.tours}`, m.moyenneFinDeTour.toFixed(2),
+      m.effacesParPose.toFixed(3), m.casesParPiece.toFixed(2), `${(100 * m.petites).toFixed(0)} %`, `${(100 * m.tetz).toFixed(0)} %`, m.pointsParPose.toFixed(0), `${(100 * m.mainsQuiEffacent).toFixed(0)} %`, `${m.remplacees}/${m.tours}`, m.moyenneFinDeTour.toFixed(2),
       `${(100 * m.besoinsCouverts).toFixed(0)} % (${(100 * m.besoinsAtteignables).toFixed(0)} %)`, `${(100 * m.besoinsCouvertsApercu).toFixed(0)} %`,
     ].join(' | '))
   }

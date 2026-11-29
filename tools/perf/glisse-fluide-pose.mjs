@@ -166,7 +166,7 @@ async function main() {
     vers(gx(0.8), gy(0.35), gx(0.2), gy(0.2), 24)
     for (let s = 0; s < 6; s++) chemin.push(chemin[chemin.length - 1])
     if (sc === 'ligne') {
-      const cx = gm.g.x + (6 + e.wc / 2) * gm.cell, cy = gm.g.y + (9 + e.hc) * gm.cell + 1.15 * gm.cell
+      const cx = gm.g.x + (6 + e.wc / 2) * gm.cell, cy = gm.g.y + (9 + e.hc) * gm.cell + 1.8 * gm.cell
       vers(gx(0.2), gy(0.2), cx, cy, 24)
       for (let s = 0; s < 8; s++) chemin.push(chemin[chemin.length - 1])
       chemin.push('PHOTO')

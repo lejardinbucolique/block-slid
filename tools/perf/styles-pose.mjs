@@ -124,7 +124,7 @@ async function main() {
     const g2 = await geom(); const p = g2.emp[0]
     const px = p.x + p.w / 2, py = p.y + p.h / 2
     await toucher('touchStart', px, py)
-    const x1 = g2.g.x + (6 + p.wc / 2) * g2.cell, y1 = g2.g.y + (9 + p.hc) * g2.cell + 1.15 * g2.cell
+    const x1 = g2.g.x + (6 + p.wc / 2) * g2.cell, y1 = g2.g.y + (9 + p.hc) * g2.cell + 1.8 * g2.cell
     for (let s = 1; s <= 6; s++) { await toucher('touchMove', px + ((x1 - px) * s) / 6, py + ((y1 - py) * s) / 6); await attendre(20) }
     await attendre(100)
     const efface = await mesurer(async () => { await toucher('touchEnd'); await attendre(1800) })

@@ -4,7 +4,8 @@
 // le remplissage moyen de la grille, les effacements par pose, la part de mains dont une pose
 // efface quelque chose, la taille des pièces et le temps de tirage. Depuis BS62, aussi le vrai besoin à l'ouverture de
 // chaque tour : parmi les lignes et colonnes à qui il manque au plus trois cases, la part que la main termine (puis la
-// main et l'aperçu), à côté de ce qu'une main du catalogue en terminerait au mieux.
+// main et l'aperçu), à côté de ce qu'une main du catalogue en terminerait au mieux. Depuis BS71, aussi la part des pièces posées de
+// deux cases ou moins, celle des T et des Z (les pièces qui épousent un creux), et les points par pose.
 //
 //   node tools/mesure-niveaux-pose.js [parties=60] [plafond=1500] [niveaux=1,2,3,4,5,6,7,10]
 
@@ -94,7 +95,7 @@ function mesureBesoin(etat, catalogue) {
 
 export function mesurer({ niveau, parties, plafond }) {
   const survies = []
-  const t = { bloquees: 0, poses: 0, remplissage: 0, effaces: 0, cases: 0, mains: 0, mainsQuiEffacent: 0, tirage: 0, finsDeTour: 0, dureeFinsDeTour: 0, remplacees: 0, besoins: 0, couverts: 0, atteignables: 0, couvertsApercu: 0, toursAvecBesoin: 0, toursCouverts: 0, toursMesures: 0 }
+  const t = { bloquees: 0, poses: 0, remplissage: 0, effaces: 0, cases: 0, mains: 0, mainsQuiEffacent: 0, petites: 0, tetz: 0, points: 0, tirage: 0, finsDeTour: 0, dureeFinsDeTour: 0, remplacees: 0, besoins: 0, couverts: 0, atteignables: 0, couvertsApercu: 0, toursAvecBesoin: 0, toursCouverts: 0, toursMesures: 0 }
   for (let i = 0; i < parties; i++) {
     let etat = nouvellePartie({ niveau, graine: 1000 * niveau + i + 1 })
     let poses = 0
@@ -126,9 +127,12 @@ export function mesurer({ niveau, parties, plafond }) {
       if (d.mainRemplacee) t.remplacees++
       t.effaces += d.lignes.length + d.colonnes.length
       t.cases += piece(d.piece).cases.length
+      if (piece(d.piece).cases.length <= 2) t.petites++
+      if (['t', 'z'].includes(piece(d.piece).forme)) t.tetz++
       t.remplissage += etat.grille.flat().filter((v) => v !== null).length
     }
     t.poses += poses
+    t.points += etat.score
     survies.push(poses)
   }
   return {
@@ -136,7 +140,7 @@ export function mesurer({ niveau, parties, plafond }) {
     // Les pertes pour mille poses : la mesure de difficulté la plus fine (la médiane plafonne dès que
     // la moitié des parties va au bout), à comparer d'un niveau au suivant (BS57).
     pertesPourMille: (1000 * t.bloquees) / t.poses,
-    remplissage: t.remplissage / t.poses, effacesParPose: t.effaces / t.poses, casesParPiece: t.cases / t.poses,
+    remplissage: t.remplissage / t.poses, effacesParPose: t.effaces / t.poses, casesParPiece: t.cases / t.poses, petites: t.petites / t.poses, tetz: t.tetz / t.poses, pointsParPose: t.points / t.poses,
     mainsQuiEffacent: t.mainsQuiEffacent / t.mains,
     // BS62 : la part des lignes et colonnes presque pleines (au plus trois cases à combler) qu'une pièce
     // du catalogue pourrait terminer et que la main termine (puis la main et l'aperçu), ce que la main
@@ -151,12 +155,12 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const parties = Number(process.argv[2] ?? 60)
   const plafond = Number(process.argv[3] ?? 1500)
   const niveaux = process.argv[4] ? process.argv[4].split(',').map(Number) : [1, 2, 3, 4, 5, 6, 7, 10]
-  console.log('niveau | survie méd. (min) | bloquées | pertes/1000 poses | remplissage | effacés/pose | cases/pièce | mains qui effacent | fin de tour moy. ms | max ms | mains remplacées | besoins/tour | main finit (atteignable) | avec aperçu | tours avec besoin finis')
+  console.log('niveau | survie méd. (min) | bloquées | pertes/1000 poses | remplissage | effacés/pose | cases/pièce | ≤ 2 cases | T et Z | points/pose | mains qui effacent | fin de tour moy. ms | max ms | mains remplacées | besoins/tour | main finit (atteignable) | avec aperçu | tours avec besoin finis')
   for (const niveau of niveaux) {
     const m = mesurer({ niveau, parties, plafond })
     console.log([
       String(m.niveau).padStart(6), `${m.mediane} (${m.min})`, `${m.bloquees}/${m.parties}`, m.pertesPourMille.toFixed(2), m.remplissage.toFixed(1),
-      m.effacesParPose.toFixed(3), m.casesParPiece.toFixed(2), `${(100 * m.mainsQuiEffacent).toFixed(0)} %`, m.moyenneFinDeTour.toFixed(2), m.pirePose.toFixed(1), `${m.remplacees}/${m.tours}`,
+      m.effacesParPose.toFixed(3), m.casesParPiece.toFixed(2), `${(100 * m.petites).toFixed(0)} %`, `${(100 * m.tetz).toFixed(0)} %`, m.pointsParPose.toFixed(0), `${(100 * m.mainsQuiEffacent).toFixed(0)} %`, m.moyenneFinDeTour.toFixed(2), m.pirePose.toFixed(1), `${m.remplacees}/${m.tours}`,
       m.besoinsParTour.toFixed(2), `${(100 * m.besoinsCouverts).toFixed(0)} % (${(100 * m.besoinsAtteignables).toFixed(0)} %)`, `${(100 * m.besoinsCouvertsApercu).toFixed(0)} %`, `${(100 * m.toursCouverts).toFixed(0)} %`,
     ].join(' | '))
   }

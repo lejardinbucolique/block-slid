@@ -174,6 +174,8 @@ test('le moteur : une main qui finit déjà ce que le catalogue finirait au mieu
     suivantes: ['bloc.0', 'barre3.1', 'barre5.0'],
     niveau: 1,
     graine: 5,
+    // Sans scénario : avec lui (BS71) la main change encore pour la barre de 4 qui finit la première ligne.
+    reglages: ANCIEN,
   })
   const apres = poser(e, 0, 0, 0)
   assert.equal(apres.dernierCoup.nouveauTour, true)

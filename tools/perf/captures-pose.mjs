@@ -121,7 +121,7 @@ async function main() {
         await toucher('touchStart', x0, y0); await attendre(400)
         const cibles = [[2, 1], [6, 9], [0, 6], [5, 3], [9, 8]]
         for (const [c, l] of cibles) {
-          const gx = gm.g.x + (c + e.wc / 2) * gm.cell, gy = gm.g.y + (l + e.hc) * gm.cell + 1.15 * gm.cell
+          const gx = gm.g.x + (c + e.wc / 2) * gm.cell, gy = gm.g.y + (l + e.hc) * gm.cell + 1.8 * gm.cell
           for (let s = 1; s <= 4; s++) { await toucher('touchMove', gx, gy - (4 - s) * 3); await attendre(30) }
           await attendre(700)
           await capture(`${style}-${nomPartie}-p${k}-c${c}l${l}`)

@@ -89,13 +89,27 @@ export const RECHERCHES = Object.freeze([[2, 2], [2, 2], [2, 2], [2, 2], [2, 2],
 // Les gros coups (BS67, scenario.js : grosCoups) : quand la grille permet à une pièce du catalogue d'effacer d'un coup
 // au moins GROS_COUPS[niveau] lignes et colonnes (les barres longues sur des lignes presque pleines), la main qui arrive
 // en contient une qui le fait aussi bien, au besoin à la place de ses pièces les moins utiles (au plus GROS_COUPS_MAX
-// pièces, en chaîne : la seconde sert sur la grille que la première laisse). Le seuil ne baisse jamais d'un niveau au
+// coups, en chaîne : le second sert sur la grille que le premier laisse). Le seuil ne baisse jamais d'un niveau au
 // suivant : aux niveaux difficiles il ne faut que les très gros coups. Valeurs à caler en jouant.
-export const GROS_COUPS = Object.freeze([3, 3, 3, 3, 3, 3, 3, 4, 4, 4])
+export const GROS_COUPS = Object.freeze([1, 1, 2, 2, 3, 3, 3, 4, 4, 4])
 export const GROS_COUPS_MAX = 2
+
+// Ce qui manque à la grille (BS71, emboitement.js) : aux niveaux faciles la main regarde la grille de plus près que les seuls gros
+// coups d'une pièce. Le seuil des gros coups ci-dessus tombe à une ligne au niveau 1 (la barre de 5 qui finit une ligne à qui il
+// manque cinq cases) et remonte avec le niveau : l'aide s'estompe, comme AIDES, jusqu'aux seuls gros coups de BS67 (niveau 6 et plus).
+// Valeurs à caler en jouant : le seuil ne baisse jamais d'un niveau au suivant, PLANS et EMBOITEMENTS ne remontent jamais (un test le vérifie).
+//
+// PLANS : le plus de pièces d'un plan, des pièces qui comblent ensemble ce qui manque à une bande de lignes presque pleines et les
+// effacent (deux barres de 5 debout sur cinq lignes à qui il manque deux colonnes) ; 1 : une pièce seulement, le gros coup de BS67.
+export const PLANS = Object.freeze([3, 3, 3, 2, 2, 1, 1, 1, 1, 1])
+// EMBOITEMENTS : le plus de pièces que la main reçoit pour épouser un creux de la grille (une barre debout dans un puits, un T ou un Z
+// dans une poche de leur forme), dans les places que les plans laissent ; 0 : aucune.
+export const EMBOITEMENTS = Object.freeze([2, 2, 1, 1, 1, 0, 0, 0, 0, 0])
 
 const duNiveau = (table, niveau) => table[Math.min(Math.max(niveau, NIVEAU_MIN), NIVEAU_MAX) - NIVEAU_MIN]
 export const grosCoupDuNiveau = (niveau) => duNiveau(GROS_COUPS, niveau)
+export const planDuNiveau = (niveau) => duNiveau(PLANS, niveau)
+export const emboitementDuNiveau = (niveau) => duNiveau(EMBOITEMENTS, niveau)
 export const aideDuNiveau = (niveau) => duNiveau(AIDES, niveau)
 export const hostiliteDuNiveau = (niveau) => duNiveau(HOSTILITES, niveau)
 export const rangDuNiveau = (niveau) => duNiveau(RANGS, niveau)

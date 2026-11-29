@@ -123,7 +123,7 @@ async function main() {
       for (let s = 0; s <= 36; s++) chemin.push([gm.g.x + gm.g.w * (0.15 + 0.7 * (s / 36)), haut + (bas - haut) * (t % 2 === 0 ? s / 36 : 1 - s / 36)])
       for (let s = 36; s >= 0; s--) chemin.push([gm.g.x + gm.g.w * (0.15 + 0.7 * (s / 36)), bas - (bas - haut) * (s / 36)])
     }
-    const g2x = gm.g.x + (6 + e.wc / 2) * gm.cell, g2y = gm.g.y + (9 + e.hc) * gm.cell + 1.15 * gm.cell
+    const g2x = gm.g.x + (6 + e.wc / 2) * gm.cell, g2y = gm.g.y + (9 + e.hc) * gm.cell + 1.8 * gm.cell
     const [dx, dy] = chemin[chemin.length - 1]
     for (let s = 1; s <= 20; s++) chemin.push([dx + ((g2x - dx) * s) / 20, dy + ((g2y - dy) * s) / 20])
     evenements.length = 0

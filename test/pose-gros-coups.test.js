@@ -14,6 +14,8 @@ import {
   GROS_COUPS,
   GROS_COUPS_MAX,
   grosCoupDuNiveau,
+  planDuNiveau,
+  emboitementDuNiveau,
   CATALOGUE,
   piece,
   depuisTexte,
@@ -46,13 +48,15 @@ const PAUVRE = ['bloc.0', 'carre2.0', 'barre2.0']
 
 const catalogue = CATALOGUE.map((p) => p.id)
 
-test('les seuils : un gros coup efface au moins trois lignes, et le seuil ne baisse jamais d\'un niveau au suivant', () => {
+test('les seuils : une ligne au niveau 1 (BS71), trois dès le niveau 5 comme en BS67, et le seuil ne baisse jamais d\'un niveau au suivant', () => {
   assert.equal(GROS_COUPS.length, NIVEAU_MAX - NIVEAU_MIN + 1)
   for (let i = 0; i < GROS_COUPS.length; i++) {
-    assert.ok(GROS_COUPS[i] >= 3, `niveau ${i + 1}`)
+    assert.ok(GROS_COUPS[i] >= 1, `niveau ${i + 1}`)
+    if (i >= 4) assert.ok(GROS_COUPS[i] >= 3, `niveau ${i + 1}`)
     if (i > 0) assert.ok(GROS_COUPS[i] >= GROS_COUPS[i - 1], `niveau ${i + 1}`)
     assert.equal(grosCoupDuNiveau(i + 1), GROS_COUPS[i])
   }
+  assert.equal(GROS_COUPS[0], 1)
   assert.ok(GROS_COUPS_MAX >= 2)
 })
 
@@ -94,12 +98,19 @@ test('les pièces gardées : une main qui a déjà le gros coup ne change pas, u
   }
 })
 
-test('rien à offrir : une grille sans gros coup, vide, ou à deux lignes seulement, ne change jamais la main', () => {
+test('rien à offrir : une grille vide ne change jamais la main, ni une grille à deux lignes seulement dès que le seuil du niveau les dépasse', () => {
   const deux = [...Array(8).fill('..........'), '#########.', '#########.']
   assert.equal(effaceMax(booleens(deux), catalogue), 2)
   for (const niveau of NIVEAUX) {
-    assert.equal(grosCoups({ grille: grilleDeTexte(deux), niveau, main: PAUVRE }), null, `niveau ${niveau}`)
     assert.equal(grosCoups({ grille: grilleDeTexte(Array(H).fill('.'.repeat(L))), niveau, main: PAUVRE }), null, `niveau ${niveau}`)
+    const r = grosCoups({ grille: grilleDeTexte(deux), niveau, main: PAUVRE })
+    if (grosCoupDuNiveau(niveau) > 2) {
+      assert.equal(r, null, `niveau ${niveau}`)
+    } else {
+      // Aux niveaux faciles (BS71), deux lignes presque pleines sont déjà un coup à offrir : la main pauvre n'en efface qu'une avec le carré de 2.
+      assert.ok(r, `niveau ${niveau}`)
+      assert.equal(effaceMax(booleens(deux), r.main), 2, `niveau ${niveau} : ${r.main}`)
+    }
   }
 })
 
@@ -202,7 +213,9 @@ test('en partie : une main qui arrive sur un gros coup le contient (joueur au ha
       let s = (graine * 2654435761) >>> 0
       const alea = () => (s = (Math.imul(s, 1664525) + 1013904223) >>> 0) / 4294967296
       for (let n = 0; n < 150 && piecesJouables(e).length > 0; n++) {
-        if (e.dernierCoup && e.dernierCoup.nouveauTour) {
+        // Aux niveaux faciles (BS71) la main suit des plans de plusieurs pièces et des emboîtements, qu'une pièce seule ne mesure pas :
+        // voir test/pose-emboitement.test.js. Ici, les niveaux où la main ne cherche que les gros coups d'une pièce (BS67).
+        if (e.dernierCoup && e.dernierCoup.nouveauTour && planDuNiveau(niveau) === 1 && emboitementDuNiveau(niveau) === 0) {
           const g = grilleDe(e)
           const meilleur = effaceMax(g, catalogue)
           if (meilleur >= grosCoupDuNiveau(niveau)) {
