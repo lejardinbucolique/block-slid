@@ -667,10 +667,11 @@ test('le simulateur joue des parties et rapporte les mesures de calage', () => {
   assert.deepEqual(mesurerNiveau({ niveau: 2, parties: 3, poses: 50 }), t)
 })
 
-test('calage : un bonus toutes les 18 à 45 pièces au niveau 1, bien plus rarement au niveau 10, pour le robot glouton (BS57)', () => {
+// BS75 : l'aperçu vidé d'avance est rempli aussitôt, le robot vit plus longtemps au niveau 1 et gagne un peu plus souvent.
+test('calage : un bonus toutes les 15 à 45 pièces au niveau 1, bien plus rarement au niveau 10, pour le robot glouton (BS57)', () => {
   const t1 = mesurerNiveau({ niveau: NIVEAU_MIN, parties: 12, poses: 200 })
   const t10 = mesurerNiveau({ niveau: NIVEAU_MAX, parties: 12, poses: 200 })
-  assert.ok(t1.posesParBonus > 18 && t1.posesParBonus < 45, `niveau 1 : une pièce posée sur ${t1.posesParBonus.toFixed(1)}`)
+  assert.ok(t1.posesParBonus > 15 && t1.posesParBonus < 45, `niveau 1 : une pièce posée sur ${t1.posesParBonus.toFixed(1)}`)
   assert.ok(t10.posesParBonus > 40 && t10.posesParBonus < 120, `niveau 10 : une pièce posée sur ${t10.posesParBonus.toFixed(1)}`)
   assert.ok(t10.posesParBonus > 1.5 * t1.posesParBonus, `niveau 10 : ${t10.posesParBonus.toFixed(1)} contre ${t1.posesParBonus.toFixed(1)} au niveau 1`)
   assert.ok(t1.tauxDefi > 2 * t10.tauxDefi, `défis réussis : ${t1.tauxDefi.toFixed(3)} au niveau 1 contre ${t10.tauxDefi.toFixed(3)} au niveau 10`)

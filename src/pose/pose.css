@@ -547,6 +547,8 @@
    composition. Sans elle, ses textures se repeignaient dans l'image où la pièce se détache de la main (BS61). */
 #pose .pose-emplacement .pose-piece { will-change: opacity; }
 #pose .pose-emplacement.leve .pose-piece { opacity: .18; }
+/* Une pièce tirée au-dessus d'une place de la main ou de la future main (BS76) : la place s'éclaire, elle recevra la pièce. */
+#pose .pose-emplacement.cible { border-radius: 8px; background: rgba(255, 255, 255, .22); box-shadow: inset 0 0 0 2px var(--pose-accent); }
 #pose .pose-emplacement.refus .pose-piece { animation: pose-refus .3s ease-out; }
 @keyframes pose-refus { 25%, 75% { transform: translateX(-5px); } 50% { transform: translateX(5px); } }
 #pose .pose-emplacement.entre .pose-piece { animation: pose-entre .3s ease-out; }

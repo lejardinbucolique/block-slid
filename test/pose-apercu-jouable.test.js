@@ -110,19 +110,14 @@ test('la main finie, l\'aperçu passe en main tel qu\'il est : les pièces déj�
   assert.equal(perdue(e), false)
 })
 
-test('les trois pièces de l\'aperçu déjà posées : la main suivante est un tirage neuf de trois pièces', () => {
+test('les trois pièces de l\'aperçu déjà posées : il est rempli aussitôt, la main reste, et le tour suit son cours (BS75)', () => {
   let e = partie(2)
+  const main = ids(e.enCours)
   for (const [index, ligne, col] of [[3, 9, 9], [4, 7, 7], [5, 0, 7]]) e = poser(e, index, ligne, col)
-  assert.deepEqual(ids(e.suivantes), [null, null, null])
-  assert.equal(e.tours, 0)
-  for (const [index, ligne, col] of [[0, 0, 0], [1, 2, 0]]) e = poser(e, index, ligne, col)
-  assert.equal(e.tours, 0)
-  e = poser(e, 2, 4, 0)
-  assert.equal(e.dernierCoup.nouveauTour, true)
-  assert.equal(e.dernierCoup.mainRemplacee, true)
-  assert.equal(e.tours, 1)
-  assert.equal(e.enCours.filter(Boolean).length, 3)
   assert.equal(e.suivantes.filter(Boolean).length, 3)
+  assert.deepEqual(ids(e.enCours), main)
+  assert.equal(e.tours, 0)
+  assert.equal(e.dernierCoup.nouveauTour, false)
   assert.equal(bloquee(e), false)
 })
 

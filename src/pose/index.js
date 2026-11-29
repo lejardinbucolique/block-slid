@@ -68,6 +68,8 @@ export {
   supprimerPiece,
   tournerPiece,
   tournerLibre,
+  deplacerPiece,
+  peutDeplacer,
   changerPieces,
   changerNiveau,
   annulerCoup,

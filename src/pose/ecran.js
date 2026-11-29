@@ -37,6 +37,7 @@ import {
   supprimerPiece,
   tournerPiece,
   tournerLibre,
+  deplacerPiece,
   changerPieces,
   changerNiveau as niveauDeLaPartie,
   annulerCoup,
@@ -800,7 +801,8 @@ export async function demarrerJeu() {
     }
     // Une pièce qui ne tient nulle part ne se tire pas : elle se secoue (et l'aide dit quoi faire). Tournable (BS65),
     // elle attend de savoir si c'est une tape (elle tourne) ou un glisser (elle se secoue).
-    if (positionsPossibles(etat, index).length === 0) {
+    // Aux niveaux 1 et 2 elle se tire quand même : on peut la ranger dans l'autre rangée (BS76).
+    if (positionsPossibles(etat, index).length === 0 && !apercuJouable(etat)) {
       if (enMain.tournable) {
         try { e.currentTarget.setPointerCapture(e.pointerId) } catch { /* sans importance */ }
         tape = { pointeur: e.pointerId, index, slot, zone: e.currentTarget, x: e.clientX, y: e.clientY }
@@ -822,7 +824,9 @@ export async function demarrerJeu() {
     try { zone.setPointerCapture(e.pointerId) } catch { /* souris sortie de la fenêtre : sans importance */ }
     // La grille ne bouge pas pendant le glisser : son rectangle se mesure une fois, non à chaque mouvement du doigt
     // (la mesure forçait un recalcul de style de toute la page, aperçu changé ou non).
-    glisse = { pointeur: e.pointerId, index, enMain, slot, fantome, zone, echelle, cle: null, apercu: null, grille: grilleEl.getBoundingClientRect(), ombrePrete: false, x: e.clientX, y: e.clientY, bouge: false }
+    // Les places des rangées ne bougent pas non plus : leurs rectangles se mesurent une fois, pour ranger la pièce (BS76).
+    const places = apercuJouable(etat) ? [...emplacements, ...emplacementsApercu].map((el) => el.getBoundingClientRect()) : null
+    glisse = { pointeur: e.pointerId, index, enMain, slot, fantome, zone, echelle, cle: null, apercu: null, place: null, places, grille: grilleEl.getBoundingClientRect(), ombrePrete: false, x: e.clientX, y: e.clientY, bouge: false }
     // L'ombre se prépare à l'image suivante : sa première peinture (des textures par bloc) ne s'ajoute pas à
     // celle de la pièce qui se détache de la main (BS61). Le doigt n'est pas encore sur la grille.
     const g = glisse
@@ -843,16 +847,40 @@ export async function demarrerJeu() {
   // Le doigt est-il resté dans le rayon d'une tape depuis son point de départ ?
   const resteSurPlace = (depart, e) => Math.hypot(e.clientX - depart.x, e.clientY - depart.y) <= RAYON_TAPE_PX
 
+  // La place de rangée (0 à 5, voir pieceA) sur laquelle le joueur dépose la pièce, ou null : celle qui est sous la pièce telle qu'on la
+  // voit, au-dessus du doigt ; à défaut, celle qui est sous le doigt quand la pose sur la grille n'est pas possible (la grille a la
+  // priorité : le doigt d'une pose en bas de la grille passe sur la main). Sa propre place ne range rien : `g.index` rend « on la
+  // repose là », la pièce revient.
+  function placeVisee(e, g, apercu) {
+    if (!g.places) return null
+    const sous = (x, y) => g.places.findIndex((r) => x >= r.left - 6 && x <= r.right + 6 && y >= r.top && y <= r.bottom)
+    const p = piece(g.enMain.id)
+    const centreY = e.clientY - DECALAGE_DOIGT_CASES * cellule - (p.hauteur * cellule) / 2
+    const dessous = sous(e.clientX, centreY)
+    if (dessous >= 0) return dessous
+    if (apercu?.valide) return null
+    const doigt = sous(e.clientX, e.clientY)
+    return doigt >= 0 ? doigt : null
+  }
+
   function mouvementGlisse(e) {
     if (!glisse || e.pointerId !== glisse.pointeur) return
     if (!glisse.bouge && !resteSurPlace(glisse, e)) glisse.bouge = true
     placerFantome(e)
     const cible = viser(e)
-    const cle = cible ? `${cible.ligne},${cible.col}` : null
+    const p = piece(glisse.enMain.id)
+    const apercu = cible ? apercuCoup(etat.grille, p.cases, cible.ligne, cible.col) : null
+    const place = placeVisee(e, glisse, apercu)
+    if (place !== glisse.place) {
+      glisse.place = place
+      const cibles = [...emplacements, ...emplacementsApercu]
+      cibles.forEach((el, i) => el.classList.toggle('cible', place !== null && place !== glisse.index && i === place))
+    }
+    // Sur une place de rangée, la grille ne montre rien : la pièce se range, elle ne se pose pas.
+    const cle = place !== null ? `place${place}` : cible ? `${cible.ligne},${cible.col}` : null
     if (cle === glisse.cle) return
     glisse.cle = cle
-    const p = piece(glisse.enMain.id)
-    glisse.apercu = cible ? apercuCoup(etat.grille, p.cases, cible.ligne, cible.col) : null
+    glisse.apercu = place !== null ? null : apercu
     glisse.fantome.classList.toggle('invalide', Boolean(glisse.apercu) && !glisse.apercu.valide)
     montrerApercu(glisse.apercu, glisse.enMain)
   }
@@ -878,12 +906,33 @@ export async function demarrerJeu() {
     try { g.zone.releasePointerCapture(e.pointerId) } catch { /* déjà relâché */ }
     glisse = null
     clearTimeout(g.minuteurVol)
+    const placeDeposee = placeVisee(e, g, cible ? apercuCoup(etat.grille, piece(g.enMain.id).cases, cible.ligne, cible.col) : null)
+    for (const el of [...emplacements, ...emplacementsApercu]) el.classList.remove('cible')
     // Le doigt n'a pas bougé : c'est une tape. Priorité au glisser tant qu'il a bougé ; sinon la pièce tournable tourne.
     if (!g.bouge && g.enMain.tournable) {
       effacerApercu()
       g.fantome.remove()
       g.slot.classList.remove('leve')
       tournerLibrement(g.index)
+      return
+    }
+    // Une pièce qui ne tient nulle part, tapée sans bouger : elle se secoue comme avant (aux niveaux 1 et 2 elle se tire aussi).
+    if (!g.bouge && positionsPossibles(etat, g.index).length === 0) {
+      secouer(g.slot)
+      retour(g)
+      return
+    }
+    // Déposée sur une place de la main ou de la future main (BS76) : la pièce s'y range, ou échange sa place avec celle qui y est.
+    if (placeDeposee !== null) {
+      const suivant = placeDeposee === g.index ? null : deplacerPiece(etat, g.index, placeDeposee)
+      if (!suivant) {
+        retour(g)
+        return
+      }
+      effacerApercu()
+      g.fantome.remove()
+      g.slot.classList.remove('leve')
+      appliquerEtat(suivant)
       return
     }
     const p = piece(g.enMain.id)
@@ -930,6 +979,7 @@ export async function demarrerJeu() {
     if (!glisse || e.pointerId !== glisse.pointeur) return
     const g = glisse
     glisse = null
+    for (const el of [...emplacements, ...emplacementsApercu]) el.classList.remove('cible')
     retour(g)
   }
 

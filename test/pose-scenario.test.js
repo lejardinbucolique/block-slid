@@ -803,8 +803,8 @@ function empreinte(niveau, graine) {
 }
 
 const AVANT = {
-  1: { h: 1531379246, tours: 276 },
-  2: { h: 323388012, tours: 325 },
+  1: { h: 1277353683, tours: 345 },
+  2: { h: 4285281975, tours: 383 },
   3: { h: 913274390, tours: 304 },
   4: { h: 342422789, tours: 159 },
   5: { h: 3384719838, tours: 175 },

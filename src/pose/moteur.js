@@ -219,7 +219,7 @@ export function poser(etat, index, ligne, col) {
     recolorer(e)
   }
   const apercuAvant = e.suivantes
-  const nouveauTour = finDeTour(e)
+  const nouveauTour = finDeTour(e) || (remplirApercu(e), false)
   // La main qui est arrivée n'est pas l'aperçu annoncé : le filet des niveaux faciles l'a remplacée.
   const mainRemplacee = nouveauTour && e.enCours !== apercuAvant
 
@@ -280,6 +280,49 @@ function finDeTour(e) {
   e.scenario = null
   distribuerParLeTirage(e)
   e.tours += 1
+  return true
+}
+
+// L'aperçu vidé avant la main (BS75, niveaux 1 et 2) : la grille a changé depuis son tirage, il est rempli aussitôt par un
+// tirage sur la grille réelle, à la suite des pièces restées en main (qui ne changent pas) : d'abord ce qui manque à la grille
+// pour ses gros coups (grosCoups, la main en tête), puis le scénario qui la vide, la main et ces pièces pour pièces fixes ; à
+// défaut, le tirage garanti. Rend vrai si l'aperçu a été rempli.
+function remplirApercu(e) {
+  const n = e.reglages.piecesParTour
+  const main = e.enCours.filter(Boolean).map((x) => x.id)
+  if (main.length === 0 || e.suivantes.length === 0 || e.suivantes.some(Boolean)) return false
+  const { grosCoups, scenario } = e.reglages
+  const grille = () => e.grille.map((r) => [...r])
+  let extras = []
+  let conseils = []
+  if (typeof grosCoups === 'function') {
+    const r = grosCoups({ grille: grille(), niveau: e.niveau, main, nombre: main.length + n })
+    // La main reste telle qu'elle est : un gros coup qui la changerait n'est pas pris.
+    if (r && memesIds(r.main.slice(0, main.length), main)) {
+      extras = r.main.slice(main.length)
+      conseils = r.imposees
+    }
+  }
+  if (typeof scenario === 'function') {
+    for (const avec of extras.length > 0 ? [extras, []] : [[]]) {
+      const plan = scenario({
+        grille: grille(),
+        niveau: e.niveau,
+        fixes: [...main, ...avec],
+        conseils: avec.length > 0 ? conseils : [],
+        aleatoire: () => aleatoire(e),
+        besoin: n - avec.length,
+      })
+      if (!plan || plan.impossible) continue
+      const ajout = plan.suite.slice(plan.dejaPosees, plan.dejaPosees + n - avec.length).map((x) => x.id)
+      if (avec.length + ajout.length !== n) continue
+      e.suivantes = habiller(e, [...avec, ...ajout])
+      e.scenario = { suite: plan.suite, visibles: plan.dejaPosees + ajout.length }
+      return true
+    }
+  }
+  e.scenario = null
+  e.suivantes = tirer(e, n)
   return true
 }
 
@@ -638,7 +681,7 @@ export function supprimerPiece(etat, index) {
   ranger(e, index)
   // La pièce retirée n'est plus dans le scénario : il ne vide plus la grille, il sera refait à la fin du tour.
   e.scenario = sansPiece(e.scenario, retiree)
-  const nouveauTour = finDeTour(e)
+  const nouveauTour = finDeTour(e) || (remplirApercu(e), false)
   e.dernierBonus = { sorte: 'supprimer', index, piece: retiree, nouveauTour }
   return e
 }
@@ -664,6 +707,34 @@ export function tournerLibre(etat, index) {
   pivoter(e, index, false)
   return e
 }
+
+// Ranger (BS76) : la pièce à la place `de` va à la place `vers` (voir pieceA : 0 à 2 la main, 3 à 5 la future main). Une place
+// vide la reçoit, une place occupée échange sa pièce avec elle : la main et la future main gardent chacune leurs trois places,
+// le joueur met de côté une pièce qu'il ne veut pas poser tout de suite. Réservé aux niveaux où la future main se joue (1 et 2) ;
+// refusé (null) ailleurs, pour une place hors des six, la même place ou une place de départ vide. Ce n'est pas un coup : ni point,
+// ni coup compté, ni défi, ni bonus dépensé, et l'annulation de la pose d'avant reste. Les pièces gardent leur état (tournable, couleurs,
+// surprise), et le scénario aussi : il ne compte que les pièces visibles, peu importe leur rangée. Si la main se vide (sa dernière
+// pièce est partie dans la future main), le tour finit comme à une pose : la future main passe en main.
+export function deplacerPiece(etat, de, vers) {
+  if (!apercuJouable(etat)) return null
+  const n = etat.reglages.piecesParTour
+  const placeValide = (i) => Number.isInteger(i) && i >= 0 && i < 2 * n
+  if (!placeValide(de) || !placeValide(vers) || de === vers) return null
+  const enMain = pieceA(etat, de)
+  if (!enMain) return null
+  const e = cloner(etat)
+  const autre = pieceA(e, vers)
+  ranger(e, de, autre)
+  ranger(e, vers, copiePiece(enMain))
+  e.dernierCoup = null
+  // La future main vidée avant la main (sa dernière pièce est venue en main) est remplie aussitôt (BS75).
+  const nouveauTour = finDeTour(e) || (remplirApercu(e), false)
+  e.dernierBonus = { sorte: 'ranger', de, vers, echange: autre !== null, nouveauTour }
+  return e
+}
+
+// Peut-on ranger la pièce de la place `de` à la place `vers` ?
+export const peutDeplacer = (etat, de, vers) => deplacerPiece(etat, de, vers) !== null
 
 // La pièce de la place `index` de `e` (copie) passe à son orientation suivante ; `rendre` la marque tournable.
 function pivoter(e, index, rendre) {
