@@ -98,7 +98,7 @@ export function demarrerJeu() {
   let meilleur = meilleurScore()
   // Le style des blocs (BS24) : du décor, tiré avec Math.random et jamais avec le hasard de la partie.
   let style = styleAutorise(styleGarde(), meilleur)
-  plateau.dataset.style = style
+  plateau.dataset.style = figureEl.dataset.style = style
   let minuteurMessage = null
   let niveau = niveauVibration()
   let geste = null
@@ -316,7 +316,7 @@ export function demarrerJeu() {
     if (suivant === style) return
     style = suivant
     retenirStyle(style)
-    plateau.dataset.style = style
+    plateau.dataset.style = figureEl.dataset.style = style
     afficherStyles()
     if (moinsDeMouvement?.matches) return
     conteneur.classList.remove('restyle')

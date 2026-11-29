@@ -135,6 +135,19 @@ button { font: inherit; color: inherit; }
   box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .45), inset -1px -1px 0 rgba(0, 0, 0, .3);
 }
 
+/* La miniature prend l'aspect des blocs du style en cours (BS68) : la teinte de leur fond, sans
+   leurs textures, illisibles à cette taille et coûteuses à peindre. Mêmes mélanges que les blocs. */
+#figure[data-style="laine"] .fig-case { border-radius: 3px; background: radial-gradient(130% 100% at 50% 35%, color-mix(in srgb, var(--c1) 85%, #fff 15%), var(--c1) 60%, color-mix(in srgb, var(--c1) 55%, var(--c2) 45%)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c2) 80%, #000 20%); }
+#figure[data-style="beton"] .fig-case { background: linear-gradient(165deg, color-mix(in srgb, var(--c1) 85%, #8a8a8a 15%), color-mix(in srgb, var(--c2) 82%, #5a5a5a 18%)); box-shadow: none; }
+#figure[data-style="bois"] .fig-case { border-radius: 1px; background: linear-gradient(172deg, color-mix(in srgb, color-mix(in srgb, var(--c1) 80%, #8a8a8a) 52%, #e2bb86), color-mix(in srgb, color-mix(in srgb, var(--c2) 80%, #8a8a8a) 52%, #b97a44)); box-shadow: inset 0 0 0 1px rgba(60, 30, 5, .35); }
+#figure[data-style="bonbon"] .fig-case { border-radius: 40%; background: radial-gradient(ellipse 75% 70% at 50% 58%, color-mix(in srgb, var(--c2) 88%, #000 12%), var(--c1) 62%, color-mix(in srgb, var(--c1) 70%, #fff 30%) 100%); box-shadow: inset 0 -1px 1px color-mix(in srgb, var(--c2) 65%, #000 35%); }
+#figure[data-style="papier"] .fig-case { border-radius: 1px; background: linear-gradient(to bottom left, color-mix(in srgb, var(--c1) 88%, #fff 12%) 50%, color-mix(in srgb, var(--c1) 70%, var(--c2) 30%) 50%, color-mix(in srgb, var(--c2) 92%, #000 8%) 130%); box-shadow: inset 1px 1px 0 rgba(255, 255, 255, .4); }
+#figure[data-style="metal"] .fig-case { border-radius: 1px; background: linear-gradient(180deg, color-mix(in srgb, var(--c1) 82%, #fff 18%), var(--c1) 40%, color-mix(in srgb, var(--c2) 90%, #000 10%)); }
+#figure[data-style="verre"] .fig-case { background: radial-gradient(85% 75% at 45% 45%, color-mix(in srgb, var(--c1) 88%, #fff 12%), var(--c1) 55%, color-mix(in srgb, var(--c2) 80%, #000 20%) 100%); box-shadow: inset 0 0 0 1px rgba(255, 255, 255, .7); }
+#figure[data-style="marbre"] .fig-case { border-radius: 1px; background: linear-gradient(135deg, var(--c1), var(--c2)); box-shadow: none; }
+#figure[data-style="neon"] .fig-case { background: color-mix(in srgb, var(--c2) 55%, #08080f 45%); box-shadow: inset 0 0 0 1px var(--c1), 0 0 2px var(--c1); }
+#figure[data-style="gemme"] .fig-case { border-radius: 2px; background: linear-gradient(160deg, color-mix(in srgb, var(--c1) 55%, #fff 45%), var(--c1) 45%, color-mix(in srgb, var(--c2) 78%, #000 22%)); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--c2) 45%, #000 55%); }
+
 #figure-bas { display: flex; align-items: center; justify-content: center; gap: 2px; }
 
 /* Signaler la figure infaisable : une zone de 36 px au doigt, sans agrandir l'en-tête. */
