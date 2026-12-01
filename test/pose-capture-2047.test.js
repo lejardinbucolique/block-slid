@@ -161,7 +161,8 @@ test('le bonus changer donne une main neuve avec la barre de 5, à chaque niveau
   }
 })
 
-test('la main qui arrive en fin de tour (la dernière pièce posée) est celle des gros coups, à chaque niveau', () => {
+// Aux niveaux 1 et 2 (BS79), la future main annoncée arrive telle quelle ; plus haut, les gros coups la changent.
+test('la main qui arrive en fin de tour (la dernière pièce posée) est celle des gros coups aux niveaux 3 à 10, l\'aperçu annoncé aux niveaux 1 et 2', () => {
   for (const niveau of NIVEAUX) {
     for (let graine = 1; graine <= 8; graine++) {
       // Une main d'une seule pièce, l'aperçu de la capture : la pose finit le tour.
@@ -169,6 +170,11 @@ test('la main qui arrive en fin de tour (la dernière pièce posée) est celle d
       const apres = poser(e, 0, 2, 1)
       assert.equal(apres.dernierCoup.nouveauTour, true)
       const main = ids(apres.enCours)
+      if (niveau <= NIVEAU_APERCU_JOUABLE) {
+        assert.deepEqual(main, ids(e.suivantes), `niveau ${niveau}, graine ${graine}`)
+        assert.equal(apres.dernierCoup.mainRemplacee, false)
+        continue
+      }
       assert.ok(main.includes('barre5.0'), `niveau ${niveau}, graine ${graine} : ${main}`)
     }
   }

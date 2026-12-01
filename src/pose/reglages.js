@@ -6,9 +6,8 @@ import { planifier, grosCoups } from './scenario.js'
 import { GAINS } from './gains.js'
 
 // Multiplicateur le plus haut d'une série de coups qui effacent : le deuxième
-// coup de suite double tout, le troisième triple... jusqu'à ce plafond.
-// Valeur provisoire, à caler en jouant.
-export const PLAFOND_SERIE = 5
+// coup de suite double tout, le troisième triple... sans limite depuis BS80.
+export const PLAFOND_SERIE = Infinity
 
 export const REGLAGES = Object.freeze({
   lignes: 10,

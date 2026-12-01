@@ -7,20 +7,22 @@ import {
   pieceSuivante,
   LIGNES_MAX_PAR_COUP,
   COLONNES_MAX_PAR_COUP,
+  disponible,
 } from '../src/pose/index.js'
 
 const dessin = (p) => p.cases.map((c) => `${c.ligne},${c.col}`).join(' ')
 
-test('le catalogue a chaque forme cadrée dans toutes ses orientations, 38 pièces (L et J de BS50) en tout', () => {
+test('le catalogue a chaque forme cadrée dans toutes ses orientations, 40 pièces (L et J de BS50, barre de 6 de BS78) en tout', () => {
   const attendues = {
     bloc: 1, barre2: 2, barre3: 2, barre4: 2, barre5: 2,
     rectangle: 2, carre2: 1, carre3: 1, carre4: 1,
     coin: 4, grandL: 4, t: 4, l: 4, j: 4, s: 2, z: 2,
+    barre6: 2,
   }
   const comptees = {}
   for (const p of CATALOGUE) comptees[p.forme] = (comptees[p.forme] ?? 0) + 1
   assert.deepEqual(comptees, attendues)
-  assert.equal(CATALOGUE.length, 38)
+  assert.equal(CATALOGUE.length, 40)
 })
 
 test('aucune pièce en double, ni par son id ni par son dessin', () => {
@@ -66,10 +68,27 @@ test('la rotation passe à l\'orientation suivante d\'un quart de tour horaire, 
   assert.equal(pieceSuivante('inconnue.0'), undefined)
 })
 
-test('faisabilité : au plus autant de lignes (colonnes) d\'un coup que la plus haute (large) pièce', () => {
-  // Calculé d'après le catalogue, pour suivre si on y ajoute des pièces.
-  assert.equal(LIGNES_MAX_PAR_COUP, Math.max(...CATALOGUE.map((p) => p.hauteur)))
-  assert.equal(COLONNES_MAX_PAR_COUP, Math.max(...CATALOGUE.map((p) => p.largeur)))
+test('faisabilité : au plus autant de lignes (colonnes) d\'un coup que la plus haute (large) pièce de tous les niveaux', () => {
+  // Calculé d'après le catalogue, pour suivre si on y ajoute des pièces. BS78 : sans la barre de 6, qui ne sort qu'aux niveaux 1 et 2 :
+  // les conditions de bonus ne dépendent pas du niveau.
+  const detous = CATALOGUE.filter((p) => p.niveauMax === undefined)
+  assert.equal(LIGNES_MAX_PAR_COUP, Math.max(...detous.map((p) => p.hauteur)))
+  assert.equal(COLONNES_MAX_PAR_COUP, Math.max(...detous.map((p) => p.largeur)))
   assert.equal(LIGNES_MAX_PAR_COUP, 5)
   assert.equal(COLONNES_MAX_PAR_COUP, 5)
+})
+
+test('la barre de 6 (BS78) : couchée et debout, 6 cases, seulement aux niveaux 1 et 2', () => {
+  assert.deepEqual([piece('barre6.0').hauteur, piece('barre6.0').largeur], [1, 6])
+  assert.deepEqual([piece('barre6.1').hauteur, piece('barre6.1').largeur], [6, 1])
+  assert.equal(piece('barre6.0').cases.length, 6)
+  assert.equal(pieceSuivante('barre6.0'), 'barre6.1')
+  assert.equal(pieceSuivante('barre6.1'), 'barre6.0')
+  for (const id of ['barre6.0', 'barre6.1']) {
+    assert.equal(disponible(id, 1), true)
+    assert.equal(disponible(id, 2), true)
+    assert.equal(disponible(id, 3), false)
+    assert.equal(disponible(id, 10), false)
+  }
+  assert.equal(disponible('barre5.0', 10), true)
 })

@@ -304,18 +304,21 @@ test('répartition : pas que des petites, les grosses viennent avec le niveau', 
     assert.ok(blocs < 0.35, `niveau ${niveau} : ${blocs} de blocs`)
     assert.ok(formes >= 5, `niveau ${niveau} : ${formes} formes`)
   }
-  // Niveau 1 : peu de tordues. Les petites pièces (bloc, barre de 2, coin) y viennent surtout quand elles finissent une
-  // ligne ou une colonne presque pleine (BS62) : sur ces grilles éparpillées, jusqu'à un tiers des pièces de difficulté 3
-  // et plus ; la table seule n'en donne que 8 %. Niveau 10 : de tout, dont des grosses.
+  // Niveau 1 : des tordues à côté des barres (BS78 : le petit L de 3, le S et le Z, à 19 % de la table, faciles à placer), pas plus.
+  // Les petites pièces (bloc, barre de 2, coin) y viennent aussi quand elles finissent une ligne ou une colonne presque pleine (BS62) :
+  // sur ces grilles éparpillées, jusqu'à la moitié des pièces de difficulté 3 et plus ; la table seule en donne 30 %. Niveau 10 : de tout,
+  // dont des grosses.
   const part = (n, d) => par[n].ids.filter((id) => piece(id).difficulte >= d).length / par[n].ids.length
-  assert.ok(part(1, 3) <= 0.4, `${part(1, 3)}`)
-  assert.ok(part(1, 4) <= 0.1, `${part(1, 4)}`)
+  assert.ok(part(1, 3) <= 0.55, `${part(1, 3)}`)
+  assert.ok(part(1, 4) <= 0.3, `${part(1, 4)}`)
   assert.ok(part(10, 4) >= 0.15, `${part(10, 4)}`)
   assert.ok(part(10, 3) >= 0.35, `${part(10, 3)}`)
-  // La difficulté moyenne monte avec le niveau (à une marge de hasard près), de bout en bout.
+  // La difficulté moyenne des classes du catalogue monte avec le niveau (à une marge de hasard près), du niveau 3 au niveau 10. Les niveaux 1
+  // et 2 (BS78) ont leur mélange de formes, avec des T, des Z et des petits L de 3 (classés tordus ou moyens, faciles à placer) à côté des
+  // barres : leur moyenne passe au-dessus du niveau 3, la difficulté vécue se mesure par les pertes du robot (tools/progression-pose.js).
   const moy = NIVEAUX.map((n) => difficulteMoyenne(par[n].ids))
-  for (let i = 1; i < moy.length; i++) assert.ok(moy[i] >= moy[i - 1] - 0.05, `niveau ${i + 1} : ${moy}`)
-  assert.ok(moy[9] - moy[0] > 1, `${moy}`)
+  for (let i = 3; i < moy.length; i++) assert.ok(moy[i] >= moy[i - 1] - 0.05, `niveau ${i + 1} : ${moy}`)
+  assert.ok(moy[9] - moy[2] > 1, `${moy}`)
 })
 
 test('serrure : la liberté de pose du témoin baisse avec le niveau', (t) => {

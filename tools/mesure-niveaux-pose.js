@@ -8,9 +8,10 @@
 // deux cases ou moins, celle des T et des Z (les pièces qui épousent un creux), et les points par pose.
 //
 //   node tools/mesure-niveaux-pose.js [parties=60] [plafond=1500] [niveaux=1,2,3,4,5,6,7,10]
+//   FORMES=1 node ... : ajoute, par niveau, la part de chaque forme parmi les pièces posées (BS78)
 
 import { fileURLToPath } from 'node:url'
-import { nouvellePartie, poser, bloquee, piece, CATALOGUE, positionsPossibles, piecesJouables } from '../src/pose/index.js'
+import { nouvellePartie, poser, bloquee, piece, CATALOGUE, FORMES, positionsPossibles, piecesJouables } from '../src/pose/index.js'
 import { meilleurCoup } from './simulateur-pose.js'
 
 const mediane = (t) => [...t].sort((a, b) => a - b)[Math.floor(t.length / 2)]
@@ -95,7 +96,7 @@ function mesureBesoin(etat, catalogue) {
 
 export function mesurer({ niveau, parties, plafond }) {
   const survies = []
-  const t = { bloquees: 0, poses: 0, remplissage: 0, effaces: 0, cases: 0, mains: 0, mainsQuiEffacent: 0, petites: 0, tetz: 0, points: 0, tirage: 0, finsDeTour: 0, dureeFinsDeTour: 0, remplacees: 0, besoins: 0, couverts: 0, atteignables: 0, couvertsApercu: 0, toursAvecBesoin: 0, toursCouverts: 0, toursMesures: 0 }
+  const t = { bloquees: 0, poses: 0, remplissage: 0, effaces: 0, cases: 0, mains: 0, mainsQuiEffacent: 0, petites: 0, tetz: 0, points: 0, tirage: 0, finsDeTour: 0, dureeFinsDeTour: 0, remplacees: 0, besoins: 0, couverts: 0, atteignables: 0, couvertsApercu: 0, toursAvecBesoin: 0, toursCouverts: 0, toursMesures: 0, formes: {} }
   for (let i = 0; i < parties; i++) {
     let etat = nouvellePartie({ niveau, graine: 1000 * niveau + i + 1 })
     let poses = 0
@@ -129,6 +130,7 @@ export function mesurer({ niveau, parties, plafond }) {
       t.cases += piece(d.piece).cases.length
       if (piece(d.piece).cases.length <= 2) t.petites++
       if (['t', 'z'].includes(piece(d.piece).forme)) t.tetz++
+      t.formes[piece(d.piece).forme] = (t.formes[piece(d.piece).forme] ?? 0) + 1
       t.remplissage += etat.grille.flat().filter((v) => v !== null).length
     }
     t.poses += poses
@@ -147,6 +149,8 @@ export function mesurer({ niveau, parties, plafond }) {
     // pouvait atteindre au mieux, et la part des tours avec un besoin où la main en termine au moins un.
     besoinsCouverts: t.couverts / t.besoins, besoinsAtteignables: t.atteignables / t.besoins, besoinsCouvertsApercu: t.couvertsApercu / t.besoins,
     toursAvecBesoin: t.toursAvecBesoin / t.toursMesures, toursCouverts: t.toursCouverts / (t.toursAvecBesoin || 1), besoinsParTour: t.besoins / t.toursMesures,
+    // BS78 : la part de chaque forme parmi les pièces posées.
+    formes: Object.fromEntries(Object.entries(t.formes).map(([f, n]) => [f, n / t.poses])),
     pirePose: t.tirage, moyenneFinDeTour: t.dureeFinsDeTour / t.finsDeTour, remplacees: t.remplacees, tours: t.finsDeTour,
   }
 }
@@ -163,5 +167,6 @@ if (process.argv[1] === fileURLToPath(import.meta.url)) {
       m.effacesParPose.toFixed(3), m.casesParPiece.toFixed(2), `${(100 * m.petites).toFixed(0)} %`, `${(100 * m.tetz).toFixed(0)} %`, m.pointsParPose.toFixed(0), `${(100 * m.mainsQuiEffacent).toFixed(0)} %`, m.moyenneFinDeTour.toFixed(2), m.pirePose.toFixed(1), `${m.remplacees}/${m.tours}`,
       m.besoinsParTour.toFixed(2), `${(100 * m.besoinsCouverts).toFixed(0)} % (${(100 * m.besoinsAtteignables).toFixed(0)} %)`, `${(100 * m.besoinsCouvertsApercu).toFixed(0)} %`, `${(100 * m.toursCouverts).toFixed(0)} %`,
     ].join(' | '))
+    if (process.env.FORMES) console.log(`  formes (part des pièces posées) : ${FORMES.map((f) => `${f.forme} ${(100 * (m.formes[f.forme] ?? 0)).toFixed(1)}`).join(', ')}`)
   }
 }

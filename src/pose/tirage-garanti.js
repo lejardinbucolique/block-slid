@@ -55,7 +55,7 @@
 // enCours, reglages, exigerEfface }) rend `nombre` identifiants de pièces. tirerGaranti rend la même
 // chose avec le détail du tirage (pour mesurer).
 
-import { piece, CATALOGUE } from './pieces.js'
+import { piece, CATALOGUE, disponible } from './pieces.js'
 import { poidsDesPieces, aideDuNiveau, hostiliteDuNiveau, rangDuNiveau } from './niveaux.js'
 import { infos, versMasques, tientEn, rang, nombreDeBits, poserEn } from './masques.js'
 
@@ -227,9 +227,10 @@ function frontieres(rangees, plein) {
 
 // --- Besoins : les lignes et colonnes presque pleines ------------------------------
 
-// Les pièces du catalogue, en masques.
+// Les pièces du catalogue, en masques (BS78 : sans la barre de 6, réservée aux niveaux 1 et 2 : les besoins de la grille se
+// comblent avec les pièces de tous les niveaux, la barre de 6 est une pièce de variété).
 let TOUTES = null
-const toutes = () => (TOUTES ??= CATALOGUE.map((p) => infos(p.id)))
+const toutes = () => (TOUTES ??= CATALOGUE.filter((p) => p.niveauMax === undefined).map((p) => infos(p.id)))
 
 // Les besoins de cette grille : [{ sens: 'l' | 'c', i, manque, finisseurs: Set }], les lignes et colonnes à qui il
 // manque de 1 à BESOIN_MANQUE_MAX cases et qu'une pièce du catalogue termine d'une pose (finisseurs : ses
@@ -596,10 +597,11 @@ function tientQuelquePart(rangees, p, hauteur, largeur) {
 // --- Serrure : la liberté de pose ---------------------------------------------
 
 // Part des places de la grille vide où chaque pièce du catalogue tient sur cette grille.
-function partsOuvertes(rangees, dim) {
+function partsOuvertes(rangees, dim, niveau) {
   const { hauteur, largeur } = dim
   const parts = new Map()
   for (const p of CATALOGUE) {
+    if (!disponible(p.id, niveau)) continue
     const i = infos(p.id)
     parts.set(p.id, places(rangees, i, hauteur, largeur).length / ((hauteur - i.hauteur + 1) * (largeur - i.largeur + 1)))
   }
@@ -613,18 +615,28 @@ function partsOuvertes(rangees, dim) {
 // taille décide : une grosse pièce n'est pas « serrée » parce qu'elle est grosse, la
 // table de poids du niveau y pourvoit. Rend la moyenne sur les pièces posées (1 sans
 // information).
-function liberte(ids, parts) {
+function liberte(ids, parts, niveau) {
+  const tailles = taillesDe(niveau)
   let somme = 0
   for (const id of ids) {
-    const meme = TAILLES.get(piece(id).cases.length)
+    const meme = tailles.get(piece(id).cases.length)
     const moyenne = meme.reduce((s, q) => s + parts.get(q), 0) / meme.length
     somme += moyenne > 0 ? parts.get(id) / moyenne : 1
   }
   return somme / ids.length
 }
 
+// Les pièces qui sortent à ce niveau, par nombre de cases.
 const TAILLES = new Map()
-for (const p of CATALOGUE) TAILLES.set(p.cases.length, [...(TAILLES.get(p.cases.length) ?? []), p.id])
+function taillesDe(niveau) {
+  const cle = CATALOGUE.map((p) => (disponible(p.id, niveau) ? 1 : 0)).join('')
+  if (!TAILLES.has(cle)) {
+    const parTaille = new Map()
+    for (const p of CATALOGUE) if (disponible(p.id, niveau)) parTaille.set(p.cases.length, [...(parTaille.get(p.cases.length) ?? []), p.id])
+    TAILLES.set(cle, parTaille)
+  }
+  return TAILLES.get(cle)
+}
 
 // L'id tiré par `r` dans [0, 1[ : poids non nul seulement, le dernier si l'arrondi laisse un reste.
 function tirerSelonPoids(poids, total, r) {
@@ -672,21 +684,21 @@ export function tirerGaranti({ aleatoire, niveau, nombre, grille, enCours = [], 
   // Les besoins de chaque grille de départ (aux niveaux faciles) ; la chance qu'une pièce en couvre un.
   const besoins = aide > 0 ? departs.map((d) => besoinsSur(d, dim)) : []
   const forcer = exigerEfface ? 1 : aide
-  const parts = departs.map((d) => partsOuvertes(d, dim))
+  const parts = departs.map((d) => partsOuvertes(d, dim, niveau))
   const candidats = []
   const memo = new Map()
   for (let j = 0; j < nombreCandidats; j++) {
     const d = j % departs.length
     if (aide > 0) {
       const { ids, efface, forcees, frontieres } = construireAide(departs[d], nombre, poids, aide, dim, aleatoire, memo, exigerEfface && enCours.length === 0, besoins[d], forcer)
-      const libre = liberte(ids, parts[d])
+      const libre = liberte(ids, parts[d], niveau)
       const fragile = fragilite(departs[d], ids, dim, aleatoire)
       const finis = couverts(besoins[d], ids)
       const partFinie = besoins[d].length > 0 ? finis / Math.min(besoins[d].length, nombre) : 0
       candidats.push({ ids, liberte: libre, efface, forcees, besoins: besoins[d].length, couverts: finis, fragilite: fragile, valeur: libre + aide * (AIDE_VALEUR_EFFACE * efface + AIDE_BESOIN * partFinie - AIDE_FRONTIERES * frontieres / 100 - AIDE_FRAGILITE * fragile + Math.sqrt(aide) * AIDE_TAILLE * ids.reduce((n, id) => n + piece(id).cases.length, 0) / 10) })
     } else {
       const ids = construireGene(departs[d], nombre, poids, hostilite, dim, aleatoire, memo)
-      const libre = liberte(ids, parts[d])
+      const libre = liberte(ids, parts[d], niveau)
       const fragile = fragilite(departs[d], ids, dim, aleatoire)
       candidats.push({ ids, liberte: libre, fragilite: fragile, valeur: libre - hostilite * HOSTILE_FRAGILE * fragile })
     }

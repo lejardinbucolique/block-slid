@@ -222,10 +222,13 @@ test('les pièces d\'un niveau facile sont grandes et simples, celles d\'un nive
     return somme / n
   }
   assert.ok(moyenne(1, (p) => p.difficulte) < moyenne(10, (p) => p.difficulte), 'des pièces de plus en plus tordues')
-  // Au niveau 1, aucune tordue (S, Z, coin : la table n'en met pas).
-  for (let i = 0; i < 20; i++) {
-    for (const { id } of scenarioDepuis({ rangees: VIDE, dim: DIM, niveau: 1, aleatoire: alea })) assert.ok(piece(id).difficulte <= 3, id)
+  // Au niveau 1, des pièces de forme (S, Z, petit L de 3 : BS78 les remet à côté des barres), sans que le scénario soit tordu : le
+  // mélange de formes de ce niveau y est, la barre de 6 comprise, et rien d'autre.
+  const vues = new Set()
+  for (let i = 0; i < 60; i++) {
+    for (const { id } of scenarioDepuis({ rangees: VIDE, dim: DIM, niveau: 1, aleatoire: alea })) vues.add(piece(id).forme)
   }
+  for (const f of ['t', 'z', 'l', 'j', 'coin', 'barre6', 'barre3']) assert.ok(vues.has(f), `${f} sort au niveau 1 : ${[...vues]}`)
 })
 
 test('la grille se remplit de plus en plus en suivant le scénario : au niveau 1 peu de cases en même temps, au niveau 10 beaucoup', () => {
@@ -563,6 +566,9 @@ test('sans reglages.scenario, ou quand il ne trouve rien, le tirage garanti donn
   let k = nouvellePartie({ graine: 8, niveau: 2, reglages: parfois })
   assert.ok(k.scenario)
   capricieux = false
+  // Une pose écarte du témoin : l'ancien scénario ne tient plus, rien d'autre ne peut le continuer (BS78 : aux niveaux 1 et 2 il est plus long,
+  // et peut encore servir au tour suivant quand la main suit son témoin).
+  k = ecarter(k)
   while (!k.dernierCoup?.nouveauTour) {
     const index = piecesJouables(k)[0]
     const { ligne, col } = positionsPossibles(k, index)[0]
@@ -784,7 +790,8 @@ test('le scénario en jeu : les réglages de l\'appareil cherchent à effort ré
 
 // Les mains et aperçus des premiers tours de parties jouées de façon fixe, résumés par un hachage. Relevés lors de BS63, recalés en BS67
 // (les gros coups changent les mains qui arrivent sur une grille qui en offre), puis en BS71 pour les niveaux 1 à 5 seulement (la main suit
-// les plans et les emboîtements) : les niveaux 6 à 10 sont restés tels que BS67 les rendait. Un
+// les plans et les emboîtements) : les niveaux 6 à 10 sont restés tels que BS67 les rendait ; en BS78 les niveaux 1 et 2 seulement (le mélange
+// de formes de ces niveaux, la barre de 6, le départage des coups de même gain) : les niveaux 3 à 10 sont restés tels que BS71 les rendait. Un
 // changement du scénario ou de ses tables doit être voulu, puis les valeurs de AVANT recalées ici
 // (REGENERER=1 node --test test/pose-scenario.test.js les affiche).
 function empreinte(niveau, graine) {
@@ -803,8 +810,8 @@ function empreinte(niveau, graine) {
 }
 
 const AVANT = {
-  1: { h: 1277353683, tours: 345 },
-  2: { h: 4285281975, tours: 383 },
+  1: { h: 1738297148, tours: 290 },
+  2: { h: 3483103281, tours: 339 },
   3: { h: 913274390, tours: 304 },
   4: { h: 342422789, tours: 159 },
   5: { h: 3384719838, tours: 175 },

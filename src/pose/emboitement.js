@@ -32,8 +32,10 @@ export const EMBOITEMENT_OUVERTS_MAX = 1
 
 // Les pièces du catalogue en masques, chacune avec sa taille et sa première case (la plus haute, puis la plus à gauche) : une
 // pièce se pose par cette case-là.
+// BS78 : sans les pièces réservées aux niveaux faciles (la barre de 6) : ce que la grille demande, les gros coups et les creux, se
+// comble avec les pièces de tous les niveaux ; la barre de 6 est une pièce de variété, elle vient du tirage et du scénario.
 let PAVEURS = null
-const paveurs = () => (PAVEURS ??= CATALOGUE.map((p) => ({ ...infos(p.id), cases: p.cases.length, ancre: p.cases[0].col })))
+const paveurs = () => (PAVEURS ??= CATALOGUE.filter((p) => p.niveauMax === undefined).map((p) => ({ ...infos(p.id), cases: p.cases.length, ancre: p.cases[0].col })))
 // Les mêmes, les plus grosses d'abord (à taille égale, dans l'ordre du catalogue).
 let PAR_TAILLE = null
 const grosses = () => (PAR_TAILLE ??= [...paveurs()].sort((a, b) => b.cases - a.cases))

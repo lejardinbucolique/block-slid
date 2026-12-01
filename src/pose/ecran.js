@@ -80,7 +80,8 @@ import { STYLE_UNI, stylesDebloques, nouveauxStyles, styleAutorise, resumeStyles
 // --- Réglages de l'écran (la seule place où les caler) ---------------------------------------
 
 // Taille d'une pièce dans sa rangée, en fraction de la case de la grille : celles à poser, puis
-// l'aperçu, plus petit. Les rangées sont assez hautes pour la pièce la plus haute du catalogue.
+// l'aperçu, plus petit. Les rangées sont assez hautes pour la pièce la plus haute des niveaux 3 et plus (cinq rangées) ; la barre de 6
+// debout des niveaux 1 et 2 s'y réduit (elementPiece).
 const ECHELLE_MAIN = 0.5
 const ECHELLE_APERCU = 0.3
 // Aux niveaux où l'aperçu se joue (BS58), ses pièces se prennent au doigt : elles sont plus grandes.
@@ -633,7 +634,15 @@ export async function demarrerJeu() {
     const p = piece(enMain.id)
     const el = document.createElement('div')
     el.className = 'pose-piece'
-    el.style.gridTemplate = `repeat(${p.hauteur}, var(${taille})) / repeat(${p.largeur}, var(${taille}))`
+    // Une pièce plus haute que la rangée (la barre de 6 debout, BS78, aux niveaux 1 et 2) se réduit pour y tenir : la rangée ne grandit pas,
+    // la grille garde sa taille à tous les niveaux. La pièce tirée (--cell) reprend sa taille entière.
+    const reduction = petit && p.hauteur > RANGEES_MAX ? RANGEES_MAX / p.hauteur : 1
+    const cote = reduction === 1 ? `var(${taille})` : `calc(var(${taille}) * ${reduction})`
+    el.style.gridTemplate = `repeat(${p.hauteur}, ${cote}) / repeat(${p.largeur}, ${cote})`
+    if (reduction !== 1) {
+      el.style.setProperty('--cw', cote)
+      el.style.setProperty('--ch', cote)
+    }
     p.cases.forEach((c, i) => {
       const bloc = creerBloc(petit)
       bloc.style.gridArea = `${c.ligne + 1} / ${c.col + 1}`

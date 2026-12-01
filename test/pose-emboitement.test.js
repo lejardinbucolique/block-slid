@@ -30,6 +30,7 @@ import {
   emboitements,
 } from '../src/pose/index.js'
 import { grosCoups } from '../src/pose/scenario.js'
+import { NIVEAU_APERCU_JOUABLE } from '../src/pose/niveaux.js'
 import { PLANS_PAR_BANDE } from '../src/pose/emboitement.js'
 import { versMasques } from '../src/pose/masques.js'
 import { suite as solveur, grilleDe, poserV } from './pose-verificateur.js'
@@ -128,8 +129,9 @@ test('cas 1, dans le moteur : le bonus changer, répété, donne la barre de 5 c
   }
 })
 
-test('cas 1, dans le moteur : à la fin du tour, la main qui arrive est celle qui finit la ligne, pas l\'aperçu annoncé', () => {
-  for (const niveau of UNE_LIGNE) {
+// Aux niveaux 1 et 2 (BS79), l'aperçu annoncé arrive tel quel.
+test('cas 1, dans le moteur : à la fin du tour, la main qui arrive est celle qui finit la ligne, pas l\'aperçu annoncé (niveaux 3 et plus)', () => {
+  for (const niveau of UNE_LIGNE.filter((n) => n > NIVEAU_APERCU_JOUABLE)) {
     const e = depuisTexte({ rangees: CAS1, enCours: ['bloc.0', null, null], suivantes: PAUVRE, niveau, graine: 3 })
     const apres = poser(e, 0, 0, 0)
     assert.equal(apres.dernierCoup.nouveauTour, true)

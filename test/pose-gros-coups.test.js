@@ -28,6 +28,7 @@ import {
   videApres,
 } from '../src/pose/index.js'
 import { grosCoups } from '../src/pose/scenario.js'
+import { NIVEAU_APERCU_JOUABLE } from '../src/pose/niveaux.js'
 import { versMasques } from '../src/pose/masques.js'
 import { suite as solveur, grilleDe, effaceMax } from './pose-verificateur.js'
 
@@ -46,7 +47,8 @@ const ids = (liste) => liste.filter(Boolean).map((x) => x.id)
 const CAPTURE = ['..........', '..........', ...Array(8).fill('#########.')]
 const PAUVRE = ['bloc.0', 'carre2.0', 'barre2.0']
 
-const catalogue = CATALOGUE.map((p) => p.id)
+// Les pièces de tous les niveaux : la barre de 6 (BS78, niveaux 1 et 2) est une pièce de variété, les gros coups ne l'imposent pas.
+const catalogue = CATALOGUE.filter((p) => p.niveauMax === undefined).map((p) => p.id)
 
 test('les seuils : une ligne au niveau 1 (BS71), trois dès le niveau 5 comme en BS67, et le seuil ne baisse jamais d\'un niveau au suivant', () => {
   assert.equal(GROS_COUPS.length, NIVEAU_MAX - NIVEAU_MIN + 1)
@@ -73,9 +75,11 @@ test('la capture : la main pauvre reçoit la barre qui efface cinq lignes, puis 
     // Chaque pièce imposée est dans la main et fait son coup à la place dite ; la main se pose en entier.
     for (const x of r.imposees) assert.ok(r.main.includes(x.id))
     assert.ok(solveur(booleens(CAPTURE), [r.main]), `niveau ${niveau} : ${r.main} se pose`)
-    // La première barre efface cinq lignes ; la deuxième, sur la grille que la première laisse, les trois autres.
-    assert.equal(r.imposees[0].effaces, 5)
-    if (r.imposees.length > 1) assert.equal(r.imposees[1].effaces, 3)
+    // Une barre efface cinq lignes ; l'autre, sur la grille que la première laisse, les trois autres. Les deux ordres rapportent autant
+    // (BS78 : le départage des plans de même gain choisit la barre de 3 en haut ou en bas), le plus qu'on efface d'un coup reste cinq.
+    const effaces = r.imposees.map((x) => x.effaces).sort()
+    if (r.imposees.length > 1) assert.deepEqual(effaces, [3, 5], `niveau ${niveau}`)
+    else assert.equal(effaces[0], 5, `niveau ${niveau}`)
   }
 })
 
@@ -138,7 +142,8 @@ test('une main moins fournie (l\'aperçu des niveaux 1 et 2 en partie posé) : u
   assert.equal(r.main[0], 'barre5.1')
   // Une main à compléter (planNeuf) : les places libres d'abord, les pièces de la main restent.
   const neuve = grosCoups({ grille: g, niveau: 1, main: [], nombre: 3 })
-  assert.deepEqual(neuve.main, ['barre5.1', 'barre3.1'])
+  // Les deux barres, dans l'ordre que le départage des coups de même gain donne (BS78).
+  assert.deepEqual([...neuve.main].sort(), ['barre3.1', 'barre5.1'])
   const un = grosCoups({ grille: g, niveau: 1, main: ['carre2.0'], nombre: 3 })
   assert.ok(un.main.includes('carre2.0') && un.main.length === 3)
 })
@@ -152,8 +157,17 @@ function finDeTour(niveau, reglages) {
   return poser(e, 0, 0, 0)
 }
 
-test('à la fin du tour, la main qui arrive sur la capture contient les barres, à chaque niveau, et se pose en entier', () => {
-  for (const niveau of NIVEAUX) {
+// Aux niveaux 1 et 2 (BS79), la future main annoncée arrive telle quelle : les gros coups ne la changent plus.
+test('à la fin du tour, aux niveaux 1 et 2, la main qui arrive est l\'aperçu annoncé, même pauvre', () => {
+  for (const niveau of NIVEAUX.filter((n) => n <= NIVEAU_APERCU_JOUABLE)) {
+    const apres = finDeTour(niveau, REGLAGES)
+    assert.deepEqual(ids(apres.enCours), PAUVRE, `niveau ${niveau}`)
+    assert.equal(apres.dernierCoup.mainRemplacee, false, `niveau ${niveau}`)
+  }
+})
+
+test('à la fin du tour, la main qui arrive sur la capture contient les barres, aux niveaux 3 à 10, et se pose en entier', () => {
+  for (const niveau of NIVEAUX.filter((n) => n > NIVEAU_APERCU_JOUABLE)) {
     const apres = finDeTour(niveau, REGLAGES)
     assert.equal(apres.dernierCoup.nouveauTour, true)
     assert.equal(apres.dernierCoup.mainRemplacee, true, `niveau ${niveau}`)

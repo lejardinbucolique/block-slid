@@ -224,7 +224,21 @@ test('la série multiplie jusqu\'à son plafond, sans le dépasser', () => {
   const c = poser(b, 2, 7, 9)
   assert.deepEqual([a, b, c].map((x) => x.dernierCoup.points), [101, 202, 202])
   assert.deepEqual([a, b, c].map((x) => x.dernierCoup.serie), [1, 2, 3])
-  assert.equal(REGLAGES.plafondSerie >= 2, true)
+})
+
+test('sans plafond par défaut, la série multiplie au-delà de 5 (BS80)', () => {
+  const ligne = '#########.'
+  const e = depuisTexte({
+    rangees: enBas(ligne, ligne, ligne),
+    enCours: ['bloc.0', 'bloc.0', 'bloc.0'],
+    suivantes: ['bloc.0', 'bloc.0', 'bloc.0'],
+  })
+  const a = poser({ ...e, serie: 5 }, 0, 9, 9)
+  const b = poser(a, 1, 8, 9)
+  const c = poser(b, 2, 7, 9)
+  assert.equal(REGLAGES.plafondSerie, Infinity)
+  assert.deepEqual([a, b, c].map((x) => x.dernierCoup.points), [606, 707, 808])
+  assert.deepEqual([a, b, c].map((x) => x.dernierCoup.serie), [6, 7, 8])
 })
 
 test('faisabilité : un coup n\'efface jamais plus de lignes ou de colonnes que la pièce n\'en traverse', () => {
@@ -322,4 +336,10 @@ test('l\'import tolérant rend null pour des données illisibles ou incohérente
   assert.equal(avec({ suivantes: [null, { id: 'triangle.0', couleur: 'uni' }, null] }), null)
   assert.equal(avec({ suivantes: bon.suivantes.slice(1) }), null)
   assert.equal(avec({ grille: undefined }), null)
+})
+
+test('une série au-delà de 5 survit à la sauvegarde et à la reprise (BS80)', () => {
+  const e = { ...nouvellePartie({ graine: 3, niveau: 1 }), serie: 9 }
+  const r = importerPartie(JSON.parse(JSON.stringify(exporterPartie(e))), REGLAGES)
+  assert.equal(r.serie, 9)
 })

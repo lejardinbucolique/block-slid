@@ -2,7 +2,7 @@
 // de suite pour les tirages suivants (BS55, il valait avant pour la partie suivante, BS38).
 // Le niveau ne change pas le score : il ne sert qu'à choisir le mélange des pièces tirées.
 
-import { CATALOGUE } from './pieces.js'
+import { CATALOGUE, disponible } from './pieces.js'
 
 export const NIVEAU_MIN = 1
 export const NIVEAU_MAX = 10
@@ -27,6 +27,24 @@ export const POIDS_NIVEAUX = Object.freeze([
   [8, 21, 30, 41],
   [4, 14, 30, 52],
   [2, 8, 28, 62],
+].map(Object.freeze))
+
+// Les niveaux 1 et 2 (BS78) ont un mélange de formes à eux, que POIDS_NIVEAUX ne dit pas : la part (sur 100) de chaque forme, au lieu
+// de celle de sa difficulté. Le tirage donnait surtout des barres droites (les trois quarts des pièces posées) et plus aucun petit L de 3
+// (le coin est de difficulté 4, donc à 0 au niveau 1 et 2 % au niveau 2). Ici, moins de barres, la barre de 6 en plus, et un peu plus de pièces
+// de forme, toutes faciles à placer : T, L, J, petit L de 3 (coin), et quelques S et Z. La part d'une forme se partage entre ses orientations.
+// Les niveaux 3 à 10 ne changent pas. Valeurs à caler par la mesure (tools/mesure-niveaux-pose.js, avec FORMES=1).
+export const POIDS_FORMES_FACILES = Object.freeze([
+  {
+    bloc: 3, barre2: 3, barre3: 6, barre4: 7, barre5: 5, barre6: 6,
+    carre2: 5, carre3: 7, rectangle: 6, carre4: 2, grandL: 3,
+    t: 14, l: 7, j: 7, coin: 9, s: 5, z: 5,
+  },
+  {
+    bloc: 3, barre2: 3, barre3: 5, barre4: 6, barre5: 5, barre6: 6,
+    carre2: 5, carre3: 6, rectangle: 5, carre4: 2, grandL: 3,
+    t: 15, l: 8, j: 7, coin: 9, s: 6, z: 6,
+  },
 ].map(Object.freeze))
 
 // Le premier niveau « difficile » (BS51) : à partir de lui, le joueur planifie avec les six
@@ -84,6 +102,10 @@ export const GROS = Object.freeze([0, 0, 0, 0, 0, 0.5, 1, 1.5, 1.5, 2])
 // RECHERCHES : l'effort de la recherche du scénario piégeux, [pavages, ordres] : combien de pavages de la grille on construit
 // et dans combien d'ordres d'arrivée chacun, autant de candidats dont on mesure la fragilité. Un seul candidat suffit tant
 // que PIEGES est nul.
+// BANDES (BS78) : à quel point les lignes d'une même phase se touchent (de 0 à 1, comme RANGS qui le règle seul aux niveaux 3 et plus : on
+// prend le plus grand des deux). Des lignes éparses se paient de barres couchées, des lignes voisines laissent la place aux T, aux Z et
+// aux L : c'est ce qui donne de la variété aux niveaux 1 et 2, sans pièces plus difficiles.
+export const BANDES = Object.freeze([0.8, 0.8, 0, 0, 0, 0, 0, 0, 0, 0])
 export const RECHERCHES = Object.freeze([[2, 2], [2, 2], [2, 2], [2, 2], [2, 2], [2, 3], [2, 3], [3, 4], [3, 4], [3, 4]].map(Object.freeze))
 
 // Les gros coups (BS67, scenario.js : grosCoups) : quand la grille permet à une pièce du catalogue d'effacer d'un coup
@@ -106,6 +128,13 @@ export const PLANS = Object.freeze([3, 3, 3, 2, 2, 1, 1, 1, 1, 1])
 // dans une poche de leur forme), dans les places que les plans laissent ; 0 : aucune.
 export const EMBOITEMENTS = Object.freeze([2, 2, 1, 1, 1, 0, 0, 0, 0, 0])
 
+// La part (sur 100) d'une forme dans le mélange des niveaux 1 et 2 (POIDS_FORMES_FACILES), ou null aux autres niveaux : de quoi départager des
+// pièces également utiles (scenario.js : grosCoups) selon la variété voulue.
+export const partDeForme = (niveau, forme) => (niveauValide(niveau) ? POIDS_FORMES_FACILES[niveau - NIVEAU_MIN]?.[forme] ?? null : null)
+
+// Le niveau a-t-il son mélange de formes (niveaux 1 et 2) ?
+export const avecVariete = (niveau) => partDeForme(niveau, 'barre3') !== null
+
 const duNiveau = (table, niveau) => table[Math.min(Math.max(niveau, NIVEAU_MIN), NIVEAU_MAX) - NIVEAU_MIN]
 export const grosCoupDuNiveau = (niveau) => duNiveau(GROS_COUPS, niveau)
 export const planDuNiveau = (niveau) => duNiveau(PLANS, niveau)
@@ -119,6 +148,7 @@ export const etalementDuNiveau = (niveau) => duNiveau(ETALEMENTS, niveau)
 export const gloutonDuNiveau = (niveau) => duNiveau(GLOUTONS, niveau)
 export const grosDuNiveau = (niveau) => duNiveau(GROS, niveau)
 export const tailleDuNiveau = (niveau) => duNiveau(TAILLES, niveau)
+export const bandesDuNiveau = (niveau) => Math.max(rangDuNiveau(niveau), duNiveau(BANDES, niveau))
 export const rechercheDuNiveau = (niveau) => duNiveau(RECHERCHES, niveau)
 
 export const niveauValide = (n) => Number.isInteger(n) && n >= NIVEAU_MIN && n <= NIVEAU_MAX
@@ -132,11 +162,16 @@ export function poidsDesPieces(niveau) {
   return PAR_NIVEAU[niveau - NIVEAU_MIN]
 }
 
-const PAR_NIVEAU = POIDS_NIVEAUX.map((parts) => {
-  const formes = (d) => new Set(CATALOGUE.filter((p) => p.difficulte === d).map((p) => p.forme)).size
+const PAR_NIVEAU = POIDS_NIVEAUX.map((parts, i) => {
+  const niveau = NIVEAU_MIN + i
   const orientations = (forme) => CATALOGUE.filter((p) => p.forme === forme).length
+  const facile = POIDS_FORMES_FACILES[i]
+  // La part d'une difficulté se partage entre les formes qui sortent à ce niveau (BS78 : la barre de 6 n'est pas de celles des niveaux 3 à 10).
+  const formes = (d) => new Set(CATALOGUE.filter((p) => p.difficulte === d && disponible(p.id, niveau)).map((p) => p.forme)).size
   return Object.freeze(CATALOGUE.map((p) => Object.freeze({
     id: p.id,
-    poids: parts[p.difficulte - 1] / formes(p.difficulte) / orientations(p.forme),
+    poids: !disponible(p.id, niveau) ? 0
+      : facile ? (facile[p.forme] ?? 0) / orientations(p.forme)
+        : parts[p.difficulte - 1] / formes(p.difficulte) / orientations(p.forme),
   })))
 })

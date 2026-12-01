@@ -136,15 +136,41 @@ function mainsDeParties(niveau, graines, poses) {
   return mains
 }
 
-test('invariant : aux niveaux 1 à 5, la main est posable en entier à chaque début de tour, quelles que soient les poses', () => {
+// Aux niveaux 1 et 2 (BS79), la future main annoncée arrive telle quelle : le joueur a pu la rendre impossible à poser
+// en entier, et seul le cas où aucune de ses pièces ne se pose la remplace (pieceSeule).
+test('invariant : aux niveaux 3 à 5, la main est posable en entier à chaque début de tour, quelles que soient les poses', () => {
   let tours = 0
-  for (const niveau of FACILES) {
+  for (const niveau of FACILES.filter((n) => n > 2)) {
     const mains = mainsDeParties(niveau, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12], 240)
     assert.ok(mains.length > 60, `niveau ${niveau} : ${mains.length} tours`)
     assert.ok(mains.every(Boolean), `niveau ${niveau} : ${mains.filter((m) => !m).length} mains impossibles sur ${mains.length}`)
     tours += mains.length
   }
-  assert.ok(tours > 400, `${tours}`)
+  assert.ok(tours > 200, `${tours}`)
+})
+
+test('invariant : aux niveaux 1 et 2, une pièce au moins de la main se pose à chaque début de tour', () => {
+  for (const niveau of [1, 2]) {
+    let tours = 0
+    for (const graine of [1, 2, 3, 4, 5, 6, 7, 8]) {
+      let e = nouvellePartie({ graine, niveau })
+      const alea = generateur(graine * 7 + niveau)
+      for (let i = 0; i < 200; i++) {
+        if (i === 0 || e.dernierCoup.nouveauTour) {
+          tours++
+          const main = e.enCours.flatMap((x, j) => (x ? [j] : []))
+          assert.ok(main.some((j) => positionsPossibles(e, j).length > 0), `niveau ${niveau}, graine ${graine}, pose ${i}`)
+        }
+        const jouables = piecesJouables(e)
+        if (jouables.length === 0) break
+        const index = jouables[Math.floor(alea() * jouables.length)]
+        const places = positionsPossibles(e, index)
+        const { ligne, col } = places[Math.floor(alea() * places.length)]
+        e = poser(e, index, ligne, col)
+      }
+    }
+    assert.ok(tours > 60, `niveau ${niveau} : ${tours} tours`)
+  }
 })
 
 test('invariant : aux niveaux 6 à 10, on retrouve des impasses (main impossible à poser en entier)', () => {
@@ -226,19 +252,25 @@ test("garantie d'effacement : l'orientation utile compte, pas seulement la forme
   assert.equal(mainsAvecUtile, 200)
 })
 
-test("la garantie d'effacement dans le moteur : au niveau 1, la main qui arrive efface quand la grille le permet", () => {
+test("la garantie d'effacement dans le moteur : au niveau 3, la main qui arrive efface quand la grille le permet", () => {
   // Il manque deux cases à droite de la dernière rangée : la main prévue (des barres de 5)
-  // n'efface rien, le moteur la remplace par une main qui efface.
-  const e = depuisTexte({
+  // n'efface rien, le moteur la remplace par une main qui efface. Aux niveaux 1 et 2 (BS79), elle reste.
+  const auNiveau = (niveau, graine = 5) => depuisTexte({
     rangees: RANGEES_DEUX_MANQUANTES,
     enCours: ['bloc.0', null, null],
     suivantes: ['barre5.0', 'barre5.0', 'barre5.0'],
-    niveau: 1,
-    graine: 5,
+    niveau,
+    graine,
     reglages: ANCIEN,
   })
-  // Le bloc posé loin de la rangée : rien n'est effacé, la grille reste la même.
-  const apres = poser(e, 0, 0, 0)
+  for (const niveau of [1, 2]) {
+    const garde = poser(auNiveau(niveau), 0, 0, 0)
+    assert.equal(garde.dernierCoup.mainRemplacee, false, `niveau ${niveau}`)
+    assert.deepEqual(garde.enCours.map((x) => x.id), ['barre5.0', 'barre5.0', 'barre5.0'])
+  }
+  // Le bloc posé loin de la rangée : rien n'est effacé, la grille reste la même. Graine choisie pour que la chance d'aide joue.
+  let apres = null
+  for (let g = 1; g < 40 && !apres?.dernierCoup.mainRemplacee; g++) apres = poser(auNiveau(3, g), 0, 0, 0)
   assert.equal(apres.dernierCoup.nouveauTour, true)
   assert.equal(apres.dernierCoup.mainRemplacee, true)
   const main = apres.enCours.map((x) => x.id)
@@ -313,16 +345,17 @@ test("changerNiveau : vaut tout de suite, sans toucher aux pièces en main ni à
 })
 
 test('changerNiveau : les tirages suivants et le défi suivant suivent le nouveau niveau', () => {
-  const depart = depuisTexte({ rangees: RANGEES_DEUX_MANQUANTES, enCours: ['bloc.0', null, null], suivantes: ['barre5.0', 'barre5.0', 'barre5.0'], niveau: 10, graine: 5, reglages: ANCIEN })
+  // Le filet du niveau 1 (BS79 : aucune pièce de la main annoncée ne se pose) joue, pas celui du niveau 10.
+  const depart = depuisTexte({ rangees: enTexte(damier), enCours: ['bloc.0', null, null], suivantes: ['carre3.0', 'carre3.0', 'carre3.0'], niveau: 10, graine: 5 })
   const facile = changerNiveau(depart, 1)
-  const apres = poser(facile, 0, 0, 0)
+  const apres = poser(facile, 0, 0, 1)
   assert.equal(apres.niveau, 1)
   assert.equal(apres.dernierCoup.mainRemplacee, true, 'la garantie du niveau 1 joue dans la partie commencée au niveau 10')
-  assert.equal(poser(depart, 0, 0, 0).dernierCoup.mainRemplacee, false)
+  assert.equal(poser(depart, 0, 0, 1).dernierCoup.mainRemplacee, false)
   assert.deepEqual([apres.defi.cible, apres.defi.coups], [depart.defi.cible, depart.defi.coups], "le défi en cours ne change pas avant d'être fini")
   // Un défi fini : le suivant est celui du niveau réglé.
   const fini = { ...facile, defi: { ...facile.defi, cible: 1, scoreDebut: 0 } }
-  const suivant = poser(fini, 0, 0, 0)
+  const suivant = poser(fini, 0, 0, 1)
   assert.equal(suivant.dernierCoup.defiFini, 'reussi')
   assert.ok(variantesDefi(suivant.defi.genre, 1).some(([cible, coups]) => cible === suivant.defi.cible && coups === suivant.defi.coups), 'une variante du niveau 1')
 })

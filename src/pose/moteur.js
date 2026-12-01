@@ -271,7 +271,8 @@ export function poser(etat, index, ligne, col) {
 function finDeTour(e) {
   if (!e.enCours.every((x) => x === null)) return false
   e.enCours = e.suivantes
-  const imposees = grosCoupsDeLaMain(e)
+  // Aux niveaux 1 et 2 (BS79), la future main annoncée arrive telle quelle : pas de gros coups qui la changent.
+  const imposees = gardeLaMain(e) ? [] : grosCoupsDeLaMain(e)
   if (typeof e.reglages.scenario === 'function' && distribuerParScenario(e, imposees)) {
     e.tours += 1
     return true
@@ -330,8 +331,10 @@ function remplirApercu(e) {
 // aperçu se tire sur la grille réelle.
 function distribuerParLeTirage(e) {
   const vide = e.enCours.every((x) => x === null)
-  const impossible = !vide && mainImpossible(e)
-  const sansEffacement = !vide && !impossible && (mainSansEffacement(e) || mainSansBesoin(e))
+  const garde = !vide && gardeLaMain(e)
+  // Aux niveaux 1 et 2 (BS79), seul le cas limite remplace la main annoncée : aucune pièce ne se pose nulle part.
+  const impossible = !vide && (garde ? aucunePiecePosable(e) : mainImpossible(e))
+  const sansEffacement = !vide && !garde && !impossible && (mainSansEffacement(e) || mainSansBesoin(e))
   if (vide || impossible || sansEffacement) {
     const exigerEfface = e.niveau < NIVEAU_DIFFICILE && aleatoire(e) < aideDuNiveau(e.niveau)
     if (vide || impossible || exigerEfface) {
@@ -486,7 +489,9 @@ function distribuerParScenario(e, imposees = []) {
   if (plan.impossible) {
     // La main ne se pose pas en entier : aux niveaux faciles elle est remplacée (le filet, BS51) ; plus haut elle reste
     // et le joueur s'est mis dans l'impasse, l'aperçu est tiré sur la grille réelle.
-    if (e.niveau < NIVEAU_DIFFICILE) return neufParScenario(e)
+    if (e.niveau < NIVEAU_DIFFICILE && !gardeLaMain(e)) return neufParScenario(e)
+    // Aux niveaux 1 et 2 (BS79), la main annoncée reste, sauf si aucune de ses pièces ne se pose nulle part.
+    if (gardeLaMain(e) && aucunePiecePosable(e)) return neufParScenario(e)
     const neuf = planNeuf(e, 0, n)
     if (!neuf) return false
     e.scenario = null
@@ -513,6 +518,18 @@ function neufParScenario(e) {
   e.enCours = habiller(e, neuf.main)
   e.suivantes = habiller(e, neuf.apercu)
   return true
+}
+
+// Aux niveaux où la future main se joue (1 et 2, BS79), les pièces déjà montrées ne changent plus d'elles-mêmes.
+const gardeLaMain = (e) => apercuJouable(e)
+
+// Aucune pièce de la main ne se pose nulle part sur la grille réelle : la partie serait perdue par le tirage.
+function aucunePiecePosable(e) {
+  const { lignes, colonnes } = e.reglages
+  return e.enCours.filter(Boolean).every((x) => {
+    for (let l = 0; l < lignes; l++) for (let k = 0; k < colonnes; k++) if (tient(e, x.id, l, k)) return false
+    return true
+  })
 }
 
 function mainImpossible(e) {

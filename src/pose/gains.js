@@ -310,10 +310,13 @@ export function pointsMaxParPose(reglages) {
 }
 
 // Le plus de points que N coups puissent rapporter, série comprise (le k-ième coup de
-// suite compte min(k, plafond) fois) : borne haute, jamais atteinte en jeu.
+// suite compte min(k, plafond) fois) : borne haute, jamais atteinte en jeu. La série n'a
+// plus de plafond (BS80), mais les cibles des défis gardent l'ancien de 5 pour ne pas
+// s'envoler : une borne sans plafond croîtrait comme le carré des coups.
+const PLAFOND_SERIE_DEFIS = 5
 export function pointsMaxEnCoups(coups, reglages) {
   const parPose = pointsMaxParPose(reglages)
   let total = 0
-  for (let k = 1; k <= coups; k++) total += Math.min(k, reglages.plafondSerie) * parPose
+  for (let k = 1; k <= coups; k++) total += Math.min(k, reglages.plafondSerie, PLAFOND_SERIE_DEFIS) * parPose
   return total
 }

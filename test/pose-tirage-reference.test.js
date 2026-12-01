@@ -3,7 +3,7 @@
 // rejoués avec le même hasard. Un tirage qui change fait changer toutes les parties : si c'est voulu, régénérer le
 // fichier ; sinon, le code est en tort. Écrit avant l'accélération de BS61 (qui n'a rien changé), puis régénéré en
 // BS62 pour les niveaux 1 à 5 seulement (le tirage regarde les lignes presque pleines) : les niveaux 6 à 10 sont
-// restés tels que BS55 les rendait.
+// restés tels que BS55 les rendait. BS78 : niveaux 1 et 2 seulement régénérés (leur mélange de formes, la barre de 6).
 import { test } from 'node:test'
 import assert from 'node:assert/strict'
 import { readFileSync } from 'node:fs'

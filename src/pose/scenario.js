@@ -27,7 +27,7 @@
 // Tout le hasard vient de `aleatoire()`.
 
 import { CATALOGUE, piece } from './pieces.js'
-import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, rangDuNiveau, grosCoupDuNiveau, planDuNiveau, emboitementDuNiveau, GROS_COUPS_MAX } from './niveaux.js'
+import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, bandesDuNiveau, grosCoupDuNiveau, planDuNiveau, emboitementDuNiveau, partDeForme, avecVariete, GROS_COUPS_MAX } from './niveaux.js'
 import { infos, versMasques, poserEn, nombreDeBits, rang, tientEn } from './masques.js'
 import { fragilite, manques, effacements } from './tirage-garanti.js'
 import { coupsSimples, plans, emboitements, poserEmboitement } from './emboitement.js'
@@ -262,7 +262,7 @@ export function* candidatsDepuis({ rangees, dim, niveau, aleatoire, pavages, ord
   const etalement = etalementDuNiveau(niveau)
   const gros = grosDuNiveau(niveau)
   const taille = tailleDuNiveau(niveau)
-  const rangNiveau = rangDuNiveau(niveau)
+  const rangNiveau = bandesDuNiveau(niveau)
 
   // Ce qu'il faut au moins pour vider la grille, puis les options qui s'approchent de la longueur voulue.
   const toutes = options(rangees, dim)
@@ -464,6 +464,25 @@ function meilleurCoup(rangees, ids, dim) {
   return meilleur
 }
 
+// Cases de plus qu'un coup peut poser, par rapport au plus net des coups de même gain, pour que la variété le préfère (voir variete).
+export const ECART_CASES = 1
+
+// La préférence de forme de deux coups qui rapportent autant (BS78) : aux niveaux 1 et 2, le coup qui sort le plus souvent des barres
+// droites (la plus petite pièce qui finit une ligne) donnait à la main un air de répétition. Chaque coup tire une clé au sort sur la grille
+// (un hachage de ses rangées et des pièces du coup, sans hasard : les mêmes rangées donnent toujours la même clé), pondérée par la part
+// des formes du coup dans le mélange du niveau (niveaux.js : POIDS_FORMES_FACILES) : les formes que le niveau veut plus souvent
+// l'emportent plus souvent, aucune n'est exclue. Hors de ces niveaux, 0 : le départage reste celui d'avant.
+function variete(niveau, rangees, coup) {
+  const parts = coup.poses.map((x) => partDeForme(niveau, piece(x.id).forme))
+  if (parts.some((w) => w === null)) return 0
+  const poids = Math.exp(parts.reduce((s, w) => s + Math.log(Math.max(w, 0.5)), 0) / parts.length)
+  let h = 2166136261
+  const texte = `${rangees}|${coup.poses.map((x) => `${x.id}@${x.l},${x.k}`).join(' ')}`
+  for (let i = 0; i < texte.length; i++) h = Math.imul(h ^ texte.charCodeAt(i), 16777619)
+  const u = ((h >>> 0) + 1) / 4294967297
+  return Math.log(u) / poids
+}
+
 // Les gros coups de la grille (BS67, niveaux.js : GROS_COUPS) et ce qui lui manque (BS71, emboitement.js). Sur la grille réelle, la
 // main qui arrive doit contenir de quoi la finir : d'abord le coup (une pièce, ou un plan de PLANS[niveau] pièces au plus qui comblent
 // ensemble une bande de lignes presque pleines) qui rapporte le plus de points en effaçant au moins le seuil du niveau en lignes et
@@ -510,10 +529,26 @@ export function grosCoups({ grille, niveau, main, nombre = main.length }) {
       })
     }
     if (candidats.length === 0) break
-    // Le plus de points des cases effacées ; à égalité la grille la plus nette (le moins de cases posées, comme BS67), puis les plus
-    // grosses pièces (la plus petite du plan la plus grande), puis le moins de pièces.
+    // Le plus de points des cases effacées ; à égalité (BS78, niveaux 1 et 2) la forme que la variété du niveau préfère (voir
+    // varietes), sinon la grille la plus nette (le moins de cases posées, comme BS67), puis les plus grosses pièces (la plus
+    // petite du plan la plus grande), puis le moins de pièces.
+    const cle = g.join(',')
+    // Seuls les coups les plus simples de leur gain entrent dans le choix : ceux qui demandent le moins de pièces (une seule pièce qui finit
+    // le coup ne cède pas la place à un plan de deux), et qui laissent la grille aussi nette (au plus ECART_CASES cases de plus) que le plus
+    // net d'entre eux (une grosse pièce de plus sur une grille presque pleine ne laisse plus de place au reste de la main).
+    const simple = new Map()
+    const net = new Map()
+    if (avecVariete(niveau)) {
+      for (const c of candidats) simple.set(c.gain, Math.min(c.poses.length, simple.get(c.gain) ?? Infinity))
+      for (const c of candidats) if (c.poses.length === simple.get(c.gain)) net.set(c.gain, Math.min(c.cases, net.get(c.gain) ?? Infinity))
+    }
+    for (const c of candidats) {
+      const admis = c.poses.length === simple.get(c.gain) && c.cases <= net.get(c.gain) + ECART_CASES
+      c.variete = avecVariete(niveau) ? (admis ? variete(niveau, cle, c) : -Infinity) : 0
+    }
     const mieux = (a, b) => {
       if (b.gain !== a.gain) return b.gain > a.gain
+      if (b.variete !== a.variete) return b.variete > a.variete
       if (b.cases !== a.cases) return b.cases < a.cases
       if (b.petite !== a.petite) return b.petite > a.petite
       return b.poses.length < a.poses.length

@@ -147,18 +147,25 @@ test("l'aperçu aussi : le tirage des pièces suivantes finit le besoin de la gr
   assert.equal(avec, N)
 })
 
-test('le moteur : une main qui efface mais manque un besoin que le catalogue comblerait est tirée de nouveau', () => {
+test('le moteur : une main qui efface mais manque un besoin que le catalogue comblerait est tirée de nouveau (niveau 3)', () => {
   // La main prévue (barre de 3 debout, deux barres de 5) efface la dernière colonne mais ne finit pas le trou de
-  // la dernière rangée : le moteur la remplace par une main qui finit les deux.
-  const e = depuisTexte({
+  // la dernière rangée : le moteur la remplace par une main qui finit les deux. Aux niveaux 1 et 2 (BS79), elle reste.
+  const auNiveau = (niveau, graine) => depuisTexte({
     rangees: DEUX_BESOINS.map((r, i) => (i === 0 ? '.........#' : r)),
     enCours: ['bloc.0', null, null],
     suivantes: ['barre3.1', 'barre5.0', 'barre5.0'],
-    niveau: 1,
-    graine: 5,
+    niveau,
+    graine,
     reglages: ANCIEN,
   })
-  const apres = poser(e, 0, 0, 0)
+  for (const niveau of [1, 2]) {
+    const garde = poser(auNiveau(niveau, 5), 0, 0, 0)
+    assert.deepEqual(garde.enCours.map((x) => x.id), ['barre3.1', 'barre5.0', 'barre5.0'], `niveau ${niveau}`)
+    assert.equal(garde.dernierCoup.mainRemplacee, false)
+  }
+  // La chance d'aide du niveau 3 n'est pas pleine : la première graine où elle joue.
+  let apres = null
+  for (let g = 1; g < 40 && !apres?.dernierCoup.mainRemplacee; g++) apres = poser(auNiveau(3, g), 0, 0, 0)
   assert.equal(apres.dernierCoup.nouveauTour, true)
   assert.equal(apres.dernierCoup.mainRemplacee, true)
   const main = apres.enCours.map((x) => x.id)
