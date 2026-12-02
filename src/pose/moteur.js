@@ -77,7 +77,7 @@
 
 import { REGLAGES } from './reglages.js'
 import { piece, pieceSuivante } from './pieces.js'
-import { NIVEAU_PAR_DEFAUT, NIVEAU_DIFFICILE, NIVEAU_APERCU_JOUABLE, niveauValide, aideDuNiveau, poidsDesPieces } from './niveaux.js'
+import { NIVEAU_PAR_DEFAUT, NIVEAU_DIFFICILE, NIVEAU_APERCU_JOUABLE, niveauValide, aideDuNiveau, poidsDesPieces, finirDuNiveau } from './niveaux.js'
 import { SORTES, sorteValide, reserveVide, ajouterBonus, retirerBonus, lireReserve, RESERVE_MAX } from './bonus.js'
 import { AU_CHOIX, GENRES_DEFI, nouveauDefi, defiSuivant, avancerDefi, issueDuDefi, melanger, compteSurprise, gainsDeCoup, duNiveau } from './gains.js'
 import { LISTE, couleursDepart, couleursSuivantes, couleursDePieces, lireCouleurs } from './couleurs.js'
@@ -292,18 +292,9 @@ function remplirApercu(e) {
   const n = e.reglages.piecesParTour
   const main = e.enCours.filter(Boolean).map((x) => x.id)
   if (main.length === 0 || e.suivantes.length === 0 || e.suivantes.some(Boolean)) return false
-  const { grosCoups, scenario } = e.reglages
+  const { scenario } = e.reglages
   const grille = () => e.grille.map((r) => [...r])
-  let extras = []
-  let conseils = []
-  if (typeof grosCoups === 'function') {
-    const r = grosCoups({ grille: grille(), niveau: e.niveau, main, nombre: main.length + n })
-    // La main reste telle qu'elle est : un gros coup qui la changerait n'est pas pris.
-    if (r && memesIds(r.main.slice(0, main.length), main)) {
-      extras = r.main.slice(main.length)
-      conseils = r.imposees
-    }
-  }
+  const { avec: extras, conseils } = apercuUtile(e, main)
   if (typeof scenario === 'function') {
     for (const avec of extras.length > 0 ? [extras, []] : [[]]) {
       const plan = scenario({
@@ -325,6 +316,18 @@ function remplirApercu(e) {
   e.scenario = null
   e.suivantes = tirer(e, n)
   return true
+}
+
+// Ce que la grille réclame pour la future main des niveaux 1 et 2 (BS75, BS81), la main `main` restant telle qu'elle est : { avec, conseils },
+// les pièces à donner en tête de la future main (une suite qui finit le tableau, les gros coups, les creux, voir grosCoups) et leurs
+// places. Vide si la grille ne demande rien, ou si le niveau ne regarde pas de plus près.
+function apercuUtile(e, main) {
+  const { grosCoups } = e.reglages
+  if (typeof grosCoups !== 'function') return { avec: [], conseils: [] }
+  const r = grosCoups({ grille: e.grille.map((x) => [...x]), niveau: e.niveau, main, nombre: main.length + e.reglages.piecesParTour })
+  // La main reste telle qu'elle est : un gros coup qui la changerait n'est pas pris.
+  if (r && memesIds(r.main.slice(0, main.length), main)) return { avec: r.main.slice(main.length), conseils: r.imposees }
+  return { avec: [], conseils: [] }
 }
 
 // Le tirage d'avant le scénario (BS51, BS55, BS62) : la main qui arrive est l'aperçu, remplacée au besoin, et un
@@ -392,7 +395,9 @@ function planNeuf(e, nMain, nApercu) {
   if (typeof scenario !== 'function') return null
   const grille = e.grille.map((r) => [...r])
   // Les gros coups de la grille sont les premières pièces imposées du scénario, posées là où elles font leur coup.
-  const gros = nMain > 0 && typeof grosCoups === 'function' ? grosCoups({ grille, niveau: e.niveau, main: [], nombre: nMain }) : null
+  // Aux niveaux 1 et 2 (BS81), ce que la grille réclame vaut aussi pour la future main : les places libres sont celles des six pièces.
+  const nombre = finirDuNiveau(e.niveau) > 0 ? nMain + nApercu : nMain
+  const gros = nMain > 0 && typeof grosCoups === 'function' ? grosCoups({ grille, niveau: e.niveau, main: [], nombre }) : null
   let plan = null
   if (gros) {
     plan = scenario({ grille, niveau: e.niveau, fixes: gros.imposees.map((x) => x.id), conseils: gros.imposees, aleatoire: () => aleatoire(e), besoin: nMain - gros.imposees.length + nApercu })
@@ -465,7 +470,12 @@ function distribuerParScenario(e, imposees = []) {
   const sc = e.scenario
   const vide = main.length === 0
   const besoin = vide ? 2 * n : n
-  if (sc && sc.suite.length - sc.visibles >= besoin && scenarioTient(e, main.map((x) => x.id))) {
+  // Aux niveaux 1 et 2 (BS81), la future main qui arrive donne d'abord ce que la grille d'aujourd'hui réclame (finir le tableau, les
+  // gros coups) : la suite du scénario d'avant n'est reprise que si la grille ne réclame rien de plus.
+  // Une main dont aucune pièce ne se pose nulle part est remplacée d'abord (BS79), comme quand le scénario la trouve impossible.
+  if (!vide && gardeLaMain(e) && finirDuNiveau(e.niveau) > 0 && aucunePiecePosable(e)) return neufParScenario(e)
+  const { avec, conseils: places } = vide || !gardeLaMain(e) ? { avec: [], conseils: [] } : apercuUtile(e, main.map((x) => x.id))
+  if (avec.length === 0 && sc && sc.suite.length - sc.visibles >= besoin && scenarioTient(e, main.map((x) => x.id))) {
     const ids = sc.suite.slice(sc.visibles, sc.visibles + besoin).map((x) => x.id)
     if (vide) {
       e.enCours = habiller(e, ids.slice(0, n))
@@ -477,14 +487,20 @@ function distribuerParScenario(e, imposees = []) {
     return true
   }
   if (vide) return neufParScenario(e)
-  const plan = e.reglages.scenario({
-    grille: e.grille.map((r) => [...r]),
-    niveau: e.niveau,
-    fixes: main.map((x) => x.id),
-    conseils: imposees.concat(sc ? sc.suite.slice(0, sc.visibles) : []),
-    aleatoire: () => aleatoire(e),
-    besoin,
-  })
+  // Avec ce que la grille réclame pour la future main ; si la main et ces pièces ne se posent pas toutes, la main seule, comme avant.
+  let plan = null
+  let ajout = []
+  for (const piecesEnPlus of avec.length > 0 ? [avec, []] : [[]]) {
+    plan = e.reglages.scenario({
+      grille: e.grille.map((r) => [...r]),
+      niveau: e.niveau,
+      fixes: [...main.map((x) => x.id), ...piecesEnPlus],
+      conseils: (piecesEnPlus.length > 0 ? places : []).concat(imposees, sc ? sc.suite.slice(0, sc.visibles) : []),
+      aleatoire: () => aleatoire(e),
+      besoin: besoin - piecesEnPlus.length,
+    })
+    if (plan && !plan.impossible) { ajout = piecesEnPlus; break }
+  }
   if (!plan) return false
   if (plan.impossible) {
     // La main ne se pose pas en entier : aux niveaux faciles elle est remplacée (le filet, BS51) ; plus haut elle reste
@@ -498,8 +514,8 @@ function distribuerParScenario(e, imposees = []) {
     e.suivantes = habiller(e, neuf.apercu)
     return true
   }
-  e.suivantes = habiller(e, plan.suite.slice(plan.dejaPosees, plan.dejaPosees + n).map((x) => x.id))
-  e.scenario = { suite: plan.suite, visibles: plan.dejaPosees + n }
+  e.suivantes = habiller(e, [...ajout, ...plan.suite.slice(plan.dejaPosees, plan.dejaPosees + n - ajout.length).map((x) => x.id)])
+  e.scenario = { suite: plan.suite, visibles: plan.dejaPosees + n - ajout.length }
   return true
 }
 
@@ -772,6 +788,35 @@ function pivoter(e, index, rendre) {
   e.dernierBonus = { sorte: 'tourner', index, avant: avant.id, apres: tournee.id, ...(rendre ? {} : { libre: true }) }
 }
 
+// Changer aux niveaux 1 et 2 (BS81) : au lieu d'un scénario neuf, la main et la future main reçoivent les pièces utiles de la grille, la
+// meilleure d'abord (reglages.utiles, scenario.js : choisirUtiles) : celles qui finissent le tableau, puis celles des plus gros coups,
+// chacune dans le sens que la grille demande. Les changements qui se suivent sur la même grille parcourent cette liste (etat.proposees
+// retient ce qui a déjà été donné, la liste reprend au début une fois parcourue). Les pièces montrées avant le premier changement, elles,
+// peuvent revenir : elles sont remplacées aussi, la meilleure ne doit pas se perdre. Si la
+// grille n'a pas assez de pièces utiles, le scénario donne le reste. Rend { main, apercu } (identifiants) et pose le scénario, ou null
+// (pas de pièces utiles, ou pas de niveau qui les cherche) : le scénario neuf prend alors le relais.
+function changerParLesUtiles(e, nMain, nApercu) {
+  const { utiles, scenario } = e.reglages
+  if (typeof utiles !== 'function' || typeof scenario !== 'function' || finirDuNiveau(e.niveau) === 0 || nMain + nApercu === 0) return null
+  const cle = e.grille.map((r) => r.map((v) => (v === null ? 0 : 1)).join('')).join('/')
+  const deja = e.proposees && e.proposees.cle === cle ? e.proposees.ids : []
+  const grille = e.grille.map((r) => [...r])
+  const r = utiles({ grille, niveau: e.niveau, nombre: nMain + nApercu, nMain, deja })
+  if (r.ids.length === 0) return null
+  const main = r.ids.slice(0, nMain)
+  const apres = r.ids.slice(nMain)
+  const manque = nMain + nApercu - r.ids.length
+  const plan = scenario({ grille, niveau: e.niveau, fixes: main, apres, conseils: r.poses, aleatoire: () => aleatoire(e), besoin: manque })
+  if (!plan || plan.impossible) return null
+  e.proposees = { cle, ids: r.recommence ? r.ids : [...deja, ...r.ids] }
+  const ajout = plan.suite.slice(plan.dejaPosees, plan.dejaPosees + manque).map((x) => x.id)
+  e.scenario = { suite: plan.suite, visibles: plan.dejaPosees + manque }
+  const aMain = nMain - main.length
+  // Les pièces se montrent dans l'ordre du scénario (la main, puis la future main), celui où le témoin les pose.
+  const ordre = plan.suite.slice(0, plan.dejaPosees).map((x) => x.id)
+  return { main: [...ordre.slice(0, main.length), ...ajout.slice(0, aMain)], apercu: [...ordre.slice(main.length), ...ajout.slice(aMain)] }
+}
+
 // Changer : les pièces restantes du tour sont retirées et remplacées, aux mêmes places
 // et en même nombre, par un tirage neuf ; l'aperçu est tiré de nouveau avec elles. Le
 // tirage garanti s'applique comme au début d'une partie : les pièces neuves se posent,
@@ -789,7 +834,8 @@ export function changerPieces(etat) {
   e.suivantes = e.suivantes.map(() => null)
   // Un scénario neuf depuis la grille réelle donne les pièces de la main puis celles de l'aperçu ; à défaut, le tirage garanti.
   e.scenario = null
-  const plan = planNeuf(e, places.length, placesApercu.length)
+  // Aux niveaux 1 et 2 (BS81), les pièces utiles de la grille, l'une après l'autre ; à défaut, le scénario neuf.
+  const plan = changerParLesUtiles(e, places.length, placesApercu.length) ?? planNeuf(e, places.length, placesApercu.length)
   const neuves = plan ? habiller(e, plan.main) : tirer(e, places.length)
   places.forEach((place, i) => { e.enCours[place] = neuves[i] })
   const neuvesApercu = plan ? habiller(e, plan.apercu) : placesApercu.length > 0 ? tirer(e, placesApercu.length) : []

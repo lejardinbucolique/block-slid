@@ -9,10 +9,13 @@
 //   - Les emboîtements : une pièce de trois cases ou plus qui épouse un creux de la grille, c'est-à-dire dont au plus un côté
 //     reste ouvert (un puits : la barre debout y entre, la grille ne garde aucun trou autour d'elle ; une poche en forme de T ou
 //     de Z : la pièce de cette forme, dans ce sens, la bouche exactement). Aucun effacement n'est demandé.
+//   - Finir le tableau (BS81) : les suites d'une à trois pièces qui vident la grille en entier, la main du joueur comprise. La
+//     recherche regarde la grille comme un joueur : chaque case occupée part avec sa ligne ou sa colonne, il faut donc combler ce
+//     qui manque à l'une des deux, dans le sens exact que ce creux demande.
 //
 // Rien ici ne touche au hasard : les mêmes rangées donnent toujours les mêmes plans.
 
-import { CATALOGUE } from './pieces.js'
+import { CATALOGUE, disponible } from './pieces.js'
 import { infos, poserEn, rang, nombreDeBits, tientEn } from './masques.js'
 
 // Points d'une case effacée, fois le nombre de lignes et colonnes effacées d'un coup (comme reglages.js : pointsParCaseEffacee).
@@ -260,4 +263,252 @@ export function emboitements(rangees, dim) {
 // La grille une fois l'emboîtement posé (sans autre effet que l'effacement éventuel).
 export function poserEmboitement(rangees, e, dim) {
   return poserEn(rangees, infos(e.id), e.l, e.k, dim.plein)
+}
+
+// --- Finir le tableau : vider la grille en quelques coups (BS81) ---------------------------------
+
+// Coups d'une suite qui vide la grille, au plus (la main compte : deux ou trois coups, pas plus).
+export const FINIR_COUPS = 3
+// Une ligne (ou une colonne) à combler par une seule pièce n'a pas plus de cases libres que la plus longue pièce n'en met sur une
+// rangée (la barre de 6) ; ces cases se touchent (chaque pièce du catalogue est d'un seul tenant sur chacune de ses rangées).
+export const FINIR_MANQUE_MAX = 6
+// Cases de la plus grosse pièce du catalogue (le carré de 4) : une pose qui vide la grille n'en comble pas davantage.
+export const FINIR_CASES_MAX = 16
+// Places de pièces essayées au plus par recherche (de quoi épuiser une grille sans jamais boucler) ; suites gardées au plus.
+export const FINIR_BUDGET = 3_000
+export const FINIR_SUITES_MAX = 24
+
+// Les pièces qui sortent à ce niveau, en masques et avec leurs cases, et la table « forme des cases -> pièce » qui reconnaît une
+// pièce d'après les cases à combler. Mémorisé par niveau.
+const FINIR_PAR_NIVEAU = new Map()
+function piecesDeFinir(niveau) {
+  let t = FINIR_PAR_NIVEAU.get(niveau)
+  if (!t) {
+    const liste = CATALOGUE.filter((p) => disponible(p.id, niveau)).map((p) => ({ ...infos(p.id), cases: p.cases }))
+    t = { liste, parForme: new Map(liste.map((q) => [formeDes(q.cases), q.id])) }
+    FINIR_PAR_NIVEAU.set(niveau, t)
+  }
+  return t
+}
+
+// La clé d'un ensemble de cases { ligne, col }, ramené au coin haut gauche.
+function formeDes(cases) {
+  const l0 = Math.min(...cases.map((c) => c.ligne))
+  const c0 = Math.min(...cases.map((c) => c.col))
+  return cases.map((c) => `${c.ligne - l0},${c.col - c0}`).sort().join(' ')
+}
+
+// Des cases libres (en bits) qui se touchent, de 1 à FINIR_MANQUE_MAX : une seule pièce les comble sur cette rangée.
+function blocUnique(m) {
+  const n = nombreDeBits(m)
+  return n >= 1 && n <= FINIR_MANQUE_MAX && m === (m & -m) * ((1 << n) - 1)
+}
+
+// Les poses d'une seule pièce qui vident cette grille : [{ id, l, k }]. Une pose vide la grille quand tout ce qui s'y trouve, la
+// pièce comprise, part avec une ligne ou une colonne pleine : pour chaque case occupée, on choisit la ligne ou la colonne qui
+// l'emporte, et ce qui manque à ces lignes et colonnes est la pièce (si le catalogue du niveau en a une de cette forme).
+export function finisseursUniques(rangees, dim, niveau) {
+  const { hauteur, largeur, plein } = dim
+  // Le plus souvent la réponse est non, et dès la première case occupée : ni sa ligne ni sa colonne ne tient d'une pièce.
+  let i0 = 0
+  while (i0 < hauteur && rangees[i0] === 0) i0++
+  if (i0 === hauteur) return []
+  const j0 = rang(rangees[i0] & -rangees[i0])
+  if (nombreDeBits(plein & ~rangees[i0]) > FINIR_MANQUE_MAX) {
+    let manque = 0
+    for (let r = 0; r < hauteur; r++) if (!(rangees[r] & (1 << j0))) manque++
+    if (manque > FINIR_MANQUE_MAX) return []
+  }
+  const { parForme } = piecesDeFinir(niveau)
+  const trouves = []
+  const vus = new Set()
+  // Les cases à combler, par rangée.
+  const ajout = Array(hauteur).fill(0)
+  const rec = (lignes, colonnes, cases) => {
+    // La première case occupée que ni une ligne ni une colonne choisie n'emporte.
+    let i = -1
+    let j = -1
+    for (let r = 0; r < hauteur; r++) {
+      if (lignes & (1 << r)) continue
+      const m = rangees[r] & ~colonnes
+      if (m !== 0) { i = r; j = rang(m & -m); break }
+    }
+    if (i < 0) {
+      if (cases === 0) return
+      const liste = []
+      for (let r = 0; r < hauteur; r++) for (let c = 0; c < largeur; c++) if (ajout[r] & (1 << c)) liste.push({ ligne: r, col: c })
+      const id = parForme.get(formeDes(liste))
+      if (id === undefined) return
+      const l = Math.min(...liste.map((x) => x.ligne))
+      const k = Math.min(...liste.map((x) => x.col))
+      const cle = `${id}@${l},${k}`
+      if (!vus.has(cle)) { vus.add(cle); trouves.push({ id, l, k }) }
+      return
+    }
+    // La ligne i l'emporte : on y comble ce qui manque.
+    const manqueL = plein & ~rangees[i]
+    if (blocUnique(manqueL)) {
+      const avant = ajout[i]
+      const neuves = nombreDeBits(manqueL & ~avant)
+      if (cases + neuves <= FINIR_CASES_MAX) {
+        ajout[i] |= manqueL
+        rec(lignes | (1 << i), colonnes, cases + neuves)
+        ajout[i] = avant
+      }
+    }
+    // La colonne j l'emporte.
+    let manqueC = 0
+    for (let r = 0; r < hauteur; r++) if (!(rangees[r] & (1 << j))) manqueC |= 1 << r
+    if (blocUnique(manqueC)) {
+      let neuves = 0
+      for (let r = 0; r < hauteur; r++) if ((manqueC & (1 << r)) && !(ajout[r] & (1 << j))) neuves++
+      if (cases + neuves <= FINIR_CASES_MAX) {
+        const avant = ajout.slice()
+        for (let r = 0; r < hauteur; r++) if (manqueC & (1 << r)) ajout[r] |= 1 << j
+        rec(lignes, colonnes | (1 << j), cases + neuves)
+        for (let r = 0; r < hauteur; r++) ajout[r] = avant[r]
+      }
+    }
+  }
+  if (rangees.some((r) => r !== 0)) rec(0, 0, 0)
+  return trouves
+}
+
+// Les suites d'au plus `coups` pièces du catalogue du niveau qui vident la grille, posées dans l'ordre : [{ poses: [{ id, l, k }] }].
+// La première case occupée part avec sa ligne ou sa colonne : la pose suivante comble la première case qui manque à l'une des deux
+// (toutes les pièces et tous les sens qui la couvrent), jusqu'au dernier coup, qui vide la grille d'un coup (finisseursUniques). Les
+// suites sont rendues dans l'ordre de la recherche, au plus FINIR_SUITES_MAX, une par jeu de pièces ; une grille déjà vide n'a
+// rien à finir.
+export function suitesQuiVident(rangees, dim, { niveau, coups = FINIR_COUPS, budget = FINIR_BUDGET } = {}) {
+  // La même grille revient (le bonus changer répété, la main puis la liste des pièces utiles) : la recherche ne se refait pas.
+  const cle = `${niveau}|${coups}|${budget}|${rangees.join(',')}`
+  let suites = SUITES_VUES.get(cle)
+  if (!suites) {
+    suites = chercherSuites(rangees, dim, niveau, coups, budget)
+    if (SUITES_VUES.size >= FINIR_MEMO_MAX) SUITES_VUES.clear()
+    SUITES_VUES.set(cle, suites)
+  }
+  return suites
+}
+const SUITES_VUES = new Map()
+export const FINIR_MEMO_MAX = 64
+
+function chercherSuites(rangees, dim, niveau, coups, budget) {
+  const { hauteur, largeur, plein } = dim
+  if (rangees.every((r) => r === 0)) return []
+  const { liste } = piecesDeFinir(niveau)
+  // Les places { p, l, k } de pièces qui couvrent la case (r0, c0) et tiennent dans la grille vide, mémorisées par case.
+  const couvrant = new Map()
+  const placesCouvrant = (r0, c0) => {
+    const cle = r0 * 32 + c0
+    let places = couvrant.get(cle)
+    if (!places) {
+      places = []
+      for (const p of liste) {
+        for (const c of p.cases) {
+          const l = r0 - c.ligne
+          const k = c0 - c.col
+          if (l >= 0 && k >= 0 && l + p.hauteur <= hauteur && k + p.largeur <= largeur) places.push({ p, l, k })
+        }
+      }
+      couvrant.set(cle, places)
+    }
+    return places
+  }
+  const suites = []
+  const vues = new Set()
+  const perdus = new Set()
+  let reste = budget
+  const ajouter = (poses) => {
+    const cle = poses.map((x) => x.id).sort().join(' ')
+    if (vues.has(cle)) return
+    vues.add(cle)
+    suites.push({ poses })
+  }
+  const rec = (g, restants, poses) => {
+    // La grille est vidée avant le dernier coup permis : la suite est finie.
+    if (g.every((r) => r === 0)) { if (poses.length > 0) ajouter(poses); return }
+    if (restants === 1) {
+      for (const u of finisseursUniques(g, dim, niveau)) ajouter(poses.concat(u))
+      return
+    }
+    // Un jeu de pièces de moins, depuis cette grille, qui n'a rien donné : inutile de le refaire.
+    const cle = `${restants}|${g.join(',')}`
+    if (perdus.has(cle)) return
+    const avant = suites.length
+    let i0 = 0
+    while (g[i0] === 0) i0++
+    const j0 = rang(g[i0] & -g[i0])
+    // Les cases trop chargées pour les coups qui restent après celui-ci : leur ligne et leur colonne ont toutes deux plus de cases libres
+    // que FINIR_MANQUE_MAX fois les coups d'après. La pose d'aujourd'hui doit toucher la ligne ou la colonne de chacune, sans quoi
+    // aucune suite ne finit (une pose ne comble que les lignes et colonnes qu'elle traverse).
+    const manqueC = Array(largeur).fill(hauteur)
+    for (let r = 0; r < hauteur; r++) for (let m = g[r]; m !== 0; m &= m - 1) manqueC[rang(m & -m)]--
+    const lourdes = []
+    const seuil = FINIR_MANQUE_MAX * (restants - 1)
+    for (let r = 0; r < hauteur; r++) {
+      const ml = largeur - nombreDeBits(g[r])
+      for (let m = g[r]; m !== 0; m &= m - 1) {
+        const c = rang(m & -m)
+        if (ml > seuil && manqueC[c] > seuil) lourdes.push(r * 32 + c)
+      }
+    }
+    // Ce qu'il faut combler pour vider la première case occupée : sa ligne, ou sa colonne ; la moins creuse d'abord (une recherche qui
+    // s'épuise sur la plus creuse ne manque pas la suite courte de l'autre).
+    const manqueLigne = plein & ~g[i0]
+    let manqueColonne = 0
+    for (let r = 0; r < hauteur; r++) if (!(g[r] & (1 << j0))) manqueColonne |= 1 << r
+    const cibles = [
+      { n: nombreDeBits(manqueLigne), r0: i0, c0: rang(manqueLigne & -manqueLigne) },
+      { n: nombreDeBits(manqueColonne), r0: rang(manqueColonne & -manqueColonne), c0: j0 },
+    ].sort((a, b) => a.n - b.n)
+    for (const { n, r0, c0 } of cibles) {
+      if (n < 1 || n > FINIR_MANQUE_MAX * restants) continue
+      for (const { p, l, k } of placesCouvrant(r0, c0)) {
+        let touche = true
+        for (let x = 0; x < lourdes.length && touche; x++) {
+          const r = lourdes[x] >> 5
+          const c = lourdes[x] & 31
+          if ((r < l || r >= l + p.hauteur) && (c < k || c >= k + p.largeur)) touche = false
+        }
+        if (!touche || !tientEn(g, p, l, k)) continue
+        if (--reste < 0 || suites.length >= FINIR_SUITES_MAX) return
+        rec(poserEn(g, p, l, k, plein), restants - 1, poses.concat({ id: p.id, l, k }))
+      }
+    }
+    if (suites.length === avant && reste > 0) perdus.add(cle)
+  }
+  // Les suites courtes d'abord : une recherche plus profonde ne prive pas les plus courtes de ce qu'elle dépense.
+  for (let profondeur = 1; profondeur <= Math.max(1, coups) && suites.length < FINIR_SUITES_MAX && reste > 0; profondeur++) rec(rangees, profondeur, [])
+  return suites
+}
+
+// Les suites qui vident la grille, de la meilleure à la moins bonne pour une main qui a déjà les pièces `main` :
+// [{ poses: [{ id, l, k, effaces, gain, cases, points }], neuves: [id], effaces, points }] avec `neuves` les pièces à donner en plus
+// de la main pour jouer la suite, `points` ceux de la suite jouée dans son ordre. D'abord le moins de coups (le tableau se finit au
+// plus vite), puis le plus de points, puis le moins de pièces à donner.
+export function finir(rangees, dim, { main = [], niveau, coups = FINIR_COUPS, budget } = {}) {
+  const liste = []
+  for (const { poses } of suitesQuiVident(rangees, dim, { niveau, coups, budget })) {
+    const jouees = []
+    let g = rangees
+    let points = 0
+    let effaces = 0
+    for (const { id, l, k } of poses) {
+      const c = compter(g, infos(id), CATALOGUE.find((x) => x.id === id).cases.length, l, k, dim)
+      jouees.push({ id, l, k, effaces: c.effaces, gain: c.gain, cases: c.cases, points: c.points })
+      points += c.points
+      effaces += c.effaces
+      g = c.grille
+    }
+    const reste = main.slice()
+    const neuves = []
+    for (const { id } of poses) {
+      const i = reste.indexOf(id)
+      if (i >= 0) reste.splice(i, 1)
+      else neuves.push(id)
+    }
+    liste.push({ poses: jouees, neuves, effaces, points })
+  }
+  return liste.sort((a, b) => a.poses.length - b.poses.length || b.points - a.points || a.neuves.length - b.neuves.length)
 }

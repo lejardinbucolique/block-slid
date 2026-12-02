@@ -30,10 +30,11 @@ import {
   emboitements,
 } from '../src/pose/index.js'
 import { grosCoups } from '../src/pose/scenario.js'
-import { NIVEAU_APERCU_JOUABLE } from '../src/pose/niveaux.js'
+import { NIVEAU_APERCU_JOUABLE, finirDuNiveau } from '../src/pose/niveaux.js'
 import { PLANS_PAR_BANDE } from '../src/pose/emboitement.js'
 import { versMasques } from '../src/pose/masques.js'
 import { suite as solveur, grilleDe, poserV } from './pose-verificateur.js'
+import { videAvec } from './pose-oracle.js'
 
 const H = REGLAGES.lignes
 const L = REGLAGES.colonnes
@@ -185,7 +186,15 @@ for (const { nom, dessin, minimum } of AUTRES) {
 test('cas 3 simplifié : cinq lignes à qui il manque deux colonnes, deux barres de 5 debout les effacent d\'un coup', () => {
   // Cinq lignes pleines sauf les deux dernières colonnes, au-dessous une grille vide.
   const dessin = [...Array(5).fill('########..'), ...Array(5).fill('..........')]
-  for (const niveau of FACILES.filter((n) => planDuNiveau(n) >= 2)) {
+  // Aux niveaux 1 et 2 (BS81) la main finit le tableau : le rectangle debout (trois lignes) puis le carré de 2 de la main (les deux autres)
+  // le vident en deux coups avec une seule pièce de plus, ce que deux barres de 5 ne font pas (elles demandent deux pièces).
+  for (const niveau of FACILES.filter((n) => finirDuNiveau(n) > 0)) {
+    const r = grosCoups({ grille: grilleDeTexte(dessin), niveau, main: PAUVRE })
+    assert.ok(r, `niveau ${niveau}`)
+    assert.deepEqual(r.imposees.map((x) => x.id), ['rectangle.1'], `niveau ${niveau}`)
+    assert.ok(videAvec(dessin, r.main), `niveau ${niveau} : la main vide la grille`)
+  }
+  for (const niveau of FACILES.filter((n) => planDuNiveau(n) >= 2 && finirDuNiveau(n) === 0)) {
     const r = grosCoups({ grille: grilleDeTexte(dessin), niveau, main: PAUVRE })
     assert.ok(r, `niveau ${niveau}`)
     assert.deepEqual(r.imposees.slice(0, 2).map((x) => x.id), ['barre5.1', 'barre5.1'], `niveau ${niveau}`)
@@ -251,7 +260,14 @@ test('la main reçoit la pièce qui épouse la poche (T, Z, S, L...) aux niveaux
 test('une main qui a déjà la pièce de la poche ne change pas', () => {
   const t = CATALOGUE.find((p) => p.forme === 't')
   const dessin = poche(t.id)
-  for (const niveau of FACILES) assert.equal(grosCoups({ grille: grilleDeTexte(dessin), niveau, main: [t.id, 'bloc.0', 'carre2.0'] }), null, `niveau ${niveau}`)
+  for (const niveau of FACILES.filter((n) => finirDuNiveau(n) === 0)) assert.equal(grosCoups({ grille: grilleDeTexte(dessin), niveau, main: [t.id, 'bloc.0', 'carre2.0'] }), null, `niveau ${niveau}`)
+  // Aux niveaux 1 et 2 (BS81) la poche et les trois lignes du haut se finissent en trois coups avec la pièce de la poche : la main la garde
+  // et reçoit les deux carrés de 3 qui vident le tableau.
+  for (const niveau of FACILES.filter((n) => finirDuNiveau(n) > 0)) {
+    const r = grosCoups({ grille: grilleDeTexte(dessin), niveau, main: [t.id, 'bloc.0', 'carre2.0'] })
+    assert.ok(r.main.includes(t.id), `niveau ${niveau} : ${r.main}`)
+    assert.ok(videAvec(dessin, r.main), `niveau ${niveau} : ${r.main} vide la grille`)
+  }
 })
 
 test('les trous d\'une ou deux cases ne sont pas des emboîtements : la main ne se remplit pas de petites pièces', () => {

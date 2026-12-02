@@ -327,7 +327,9 @@ test('au niveau 1, bien plus de mains qui effacent qu\'au niveau 10, pour un mê
     }
     return efface / mains
   }
-  assert.ok(part(1) > part(10) + 0.1, `${part(1)} contre ${part(10)}`)
+  // BS81 : la future main qui arrive regarde la grille d'aujourd'hui (finir le tableau, les plus gros coups) au lieu de suivre le scénario d'avant :
+  // pour un joueur qui pose au hasard sans suivre les coups, un peu moins de mains effacent aussitôt (0,73 au lieu de 0,74 et plus).
+  assert.ok(part(1) > part(10) + 0.05, `${part(1)} contre ${part(10)}`)
 })
 
 // --- Le niveau change en cours de partie (BS55) ----------------------------------------------

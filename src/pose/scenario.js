@@ -27,10 +27,10 @@
 // Tout le hasard vient de `aleatoire()`.
 
 import { CATALOGUE, piece } from './pieces.js'
-import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, bandesDuNiveau, grosCoupDuNiveau, planDuNiveau, emboitementDuNiveau, partDeForme, avecVariete, GROS_COUPS_MAX } from './niveaux.js'
+import { poidsDesPieces, couvertureDuNiveau, etalementDuNiveau, grosDuNiveau, piegeDuNiveau, gloutonDuNiveau, hostiliteDuNiveau, tailleDuNiveau, rechercheDuNiveau, bandesDuNiveau, grosCoupDuNiveau, planDuNiveau, emboitementDuNiveau, finirDuNiveau, partDeForme, avecVariete, GROS_COUPS_MAX } from './niveaux.js'
 import { infos, versMasques, poserEn, nombreDeBits, rang, tientEn } from './masques.js'
 import { fragilite, manques, effacements } from './tirage-garanti.js'
-import { coupsSimples, plans, emboitements, poserEmboitement } from './emboitement.js'
+import { coupsSimples, plans, emboitements, poserEmboitement, finir } from './emboitement.js'
 
 // Une pièce qui isole une case libre (aucun voisin libre) pèse ce facteur de moins, par case isolée : elle condamne
 // un bloc d'une case.
@@ -483,6 +483,34 @@ function variete(niveau, rangees, coup) {
   return Math.log(u) / poids
 }
 
+// Le classement des coups de la grille (BS67, BS78) : pose `variete` sur chaque candidat { poses, gain, cases, petite } et rend
+// `mieux(a, b)` (vrai si b vaut mieux que a). Le plus de points des cases effacées ; à égalité (BS78, niveaux 1 et 2) la forme que la
+// variété du niveau préfère (voir variete), sinon la grille la plus nette (le moins de cases posées, comme BS67), puis les plus grosses
+// pièces (la plus petite du plan la plus grande), puis le moins de pièces.
+function preferer(candidats, g, niveau) {
+  const cle = g.join(',')
+  // Seuls les coups les plus simples de leur gain entrent dans le choix : ceux qui demandent le moins de pièces (une seule pièce qui finit
+  // le coup ne cède pas la place à un plan de deux), et qui laissent la grille aussi nette (au plus ECART_CASES cases de plus) que le plus
+  // net d'entre eux (une grosse pièce de plus sur une grille presque pleine ne laisse plus de place au reste de la main).
+  const simple = new Map()
+  const net = new Map()
+  if (avecVariete(niveau)) {
+    for (const c of candidats) simple.set(c.gain, Math.min(c.poses.length, simple.get(c.gain) ?? Infinity))
+    for (const c of candidats) if (c.poses.length === simple.get(c.gain)) net.set(c.gain, Math.min(c.cases, net.get(c.gain) ?? Infinity))
+  }
+  for (const c of candidats) {
+    const admis = c.poses.length === simple.get(c.gain) && c.cases <= net.get(c.gain) + ECART_CASES
+    c.variete = avecVariete(niveau) ? (admis ? variete(niveau, cle, c) : -Infinity) : 0
+  }
+  return (a, b) => {
+    if (b.gain !== a.gain) return b.gain > a.gain
+    if (b.variete !== a.variete) return b.variete > a.variete
+    if (b.cases !== a.cases) return b.cases < a.cases
+    if (b.petite !== a.petite) return b.petite > a.petite
+    return b.poses.length < a.poses.length
+  }
+}
+
 // Les gros coups de la grille (BS67, niveaux.js : GROS_COUPS) et ce qui lui manque (BS71, emboitement.js). Sur la grille réelle, la
 // main qui arrive doit contenir de quoi la finir : d'abord le coup (une pièce, ou un plan de PLANS[niveau] pièces au plus qui comblent
 // ensemble une bande de lignes presque pleines) qui rapporte le plus de points en effaçant au moins le seuil du niveau en lignes et
@@ -507,7 +535,27 @@ export function grosCoups({ grille, niveau, main, nombre = main.length }) {
   const libres = () => nombre - gardees.size - imposees.length
   const chez = (id, prises = []) => main.findIndex((x, i) => x === id && !gardees.has(i) && !prises.includes(i))
   let g = rangees
-  for (let tour = 0; tour < GROS_COUPS_MAX && libres() > 0; tour++) {
+  // Finir le tableau (BS81, niveaux 1 et 2) : une suite de pièces qui vide la grille, la main comprise, passe avant tout le reste. Si la
+  // main la joue déjà, il n'y a rien à changer ; sinon les pièces qui manquent à la suite viennent dans la main, chacune dans le sens
+  // exact que le creux de la grille demande.
+  let fini = false
+  if (finirDuNiveau(niveau) > 0) {
+    const suites = suitesPourFinir(rangees, dim, main, niveau)
+    // La main finit déjà le tableau : rien à changer.
+    if (suites.some((s) => s.neuves.length === 0)) return null
+    const suite = suites.find((s) => s.neuves.length <= libres())
+    if (suite) {
+      const prises = []
+      for (const x of suite.poses) {
+        const i = chez(x.id, prises)
+        if (i >= 0) prises.push(i)
+        else imposees.push(x)
+      }
+      prises.forEach((i) => gardees.add(i))
+      fini = true
+    }
+  }
+  for (let tour = 0; tour < GROS_COUPS_MAX && libres() > 0 && !fini; tour++) {
     const candidats = []
     for (const c of [...coupsSimples(g, dim, seuil), ...plans(g, dim, piecesMax, seuil)]) {
       if (c.poses.length > libres()) continue
@@ -529,30 +577,7 @@ export function grosCoups({ grille, niveau, main, nombre = main.length }) {
       })
     }
     if (candidats.length === 0) break
-    // Le plus de points des cases effacées ; à égalité (BS78, niveaux 1 et 2) la forme que la variété du niveau préfère (voir
-    // varietes), sinon la grille la plus nette (le moins de cases posées, comme BS67), puis les plus grosses pièces (la plus
-    // petite du plan la plus grande), puis le moins de pièces.
-    const cle = g.join(',')
-    // Seuls les coups les plus simples de leur gain entrent dans le choix : ceux qui demandent le moins de pièces (une seule pièce qui finit
-    // le coup ne cède pas la place à un plan de deux), et qui laissent la grille aussi nette (au plus ECART_CASES cases de plus) que le plus
-    // net d'entre eux (une grosse pièce de plus sur une grille presque pleine ne laisse plus de place au reste de la main).
-    const simple = new Map()
-    const net = new Map()
-    if (avecVariete(niveau)) {
-      for (const c of candidats) simple.set(c.gain, Math.min(c.poses.length, simple.get(c.gain) ?? Infinity))
-      for (const c of candidats) if (c.poses.length === simple.get(c.gain)) net.set(c.gain, Math.min(c.cases, net.get(c.gain) ?? Infinity))
-    }
-    for (const c of candidats) {
-      const admis = c.poses.length === simple.get(c.gain) && c.cases <= net.get(c.gain) + ECART_CASES
-      c.variete = avecVariete(niveau) ? (admis ? variete(niveau, cle, c) : -Infinity) : 0
-    }
-    const mieux = (a, b) => {
-      if (b.gain !== a.gain) return b.gain > a.gain
-      if (b.variete !== a.variete) return b.variete > a.variete
-      if (b.cases !== a.cases) return b.cases < a.cases
-      if (b.petite !== a.petite) return b.petite > a.petite
-      return b.poses.length < a.poses.length
-    }
+    const mieux = preferer(candidats, g, niveau)
     const meilleur = candidats.reduce((a, b) => (mieux(a, b) ? b : a))
     let choix = meilleur
     for (const c of candidats) {
@@ -564,7 +589,7 @@ export function grosCoups({ grille, niveau, main, nombre = main.length }) {
     g = choix.apres
   }
   // Les creux de la grille : des pièces qui les épousent, dans les places qui restent.
-  for (let n = 0; n < emboites && libres() > 0; n++) {
+  for (let n = 0; n < emboites && libres() > 0 && !fini; n++) {
     const liste = emboitements(g, dim).sort((a, b) => b.cases - a.cases || a.ouverts - b.ouverts)
     if (liste.length === 0) break
     // Une pièce de la main qui épouse presque aussi bien (une case de moins au plus) fait l'affaire.
@@ -594,6 +619,120 @@ export function grosCoups({ grille, niveau, main, nombre = main.length }) {
   }
   return null
 }
+
+// --- Les pièces utiles de la grille (BS81) ---------------------------------------------------
+
+// Plus de coups qu'au plus court d'une suite qui vide la grille : au-delà, la suite n'est plus une manière de finir le tableau qu'on
+// offre, seulement une façon contournée d'y arriver.
+export const FINIR_ECART_COUPS = 1
+
+// Les suites qui vident la grille et qu'on offre (BS81, emboitement.js : finir), la meilleure d'abord, pour une main qui contient
+// déjà les pièces `main` : les suites les plus courtes et celles qui ont un coup de plus ; d'abord le moins de pièces à donner (la main
+// garde ce qu'elle a), puis le moins de coups, puis le moins de pièces de variété (la barre de 6 ne vient que si elle épargne une
+// pièce), puis le plus de points. Vide aux niveaux qui ne cherchent pas à finir le tableau.
+function suitesPourFinir(rangees, dim, main, niveau, ecart = FINIR_ECART_COUPS) {
+  const coups = finirDuNiveau(niveau)
+  if (coups === 0) return []
+  const suites = finir(rangees, dim, { main, niveau, coups })
+  const court = suites.reduce((m, s) => Math.min(m, s.poses.length), Infinity)
+  const variete = (s) => s.poses.filter((x) => piece(x.id).niveauMax !== undefined).length
+  return suites
+    .filter((s) => s.poses.length <= court + ecart)
+    .sort((a, b) => a.neuves.length - b.neuves.length || a.poses.length - b.poses.length || variete(a) - variete(b) || b.points - a.points)
+}
+
+// Les pièces utiles de cette grille, de la meilleure à la moins bonne : [{ id, l, k, raison }], `l` et `k` la place où la pièce fait
+// son coup (le conseil du scénario), `raison` : « gros » (la main de grosCoups : une suite qui finit le tableau, sinon les plus gros
+// coups puis les creux), « finir » (les autres suites qui vident la grille), « points » (les autres coups, du plus de points au moins),
+// « creux » (une pièce qui épouse un creux). Chaque pièce n'y est qu'une fois (les pièces d'une même suite viennent ensemble, avec leur
+// nombre). `main` : les pièces déjà en main, que la suite n'a pas à redonner ; `nombre` : la taille de la main de grosCoups. Le choix de
+// la pièce suit la grille, jamais le hasard : les mêmes rangées donnent toujours la même liste.
+export function piecesUtiles({ grille, niveau, main = [], nombre = 3 }) {
+  const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
+  const rangees = versMasques(grille)
+  const groupes = []
+  // 0. Ce que donnerait la main qui arrive (grosCoups), en tête : le premier changement donne la même main.
+  const gros = grosCoups({ grille, niveau, main, nombre })
+  if (gros) groupes.push(gros.imposees.map((x) => ({ id: x.id, l: x.l, k: x.k, raison: 'gros' })))
+  // 1. Finir le tableau.
+  if (finirDuNiveau(niveau) > 0) {
+    // Seulement les suites les plus courtes : deux blocs ne sont pas une autre manière de finir ce que le domino finit.
+    for (const s of suitesPourFinir(rangees, dim, main, niveau, 0)) {
+      if (s.neuves.length === 0) continue
+      const reste = s.poses.slice()
+      groupes.push(s.neuves.map((id) => {
+        const i = reste.findIndex((x) => x.id === id)
+        const [x] = reste.splice(i, 1)
+        return { id, l: x.l, k: x.k, raison: 'finir' }
+      }))
+    }
+  }
+  // 2. Les coups qui rapportent le plus (au moins le seuil du niveau), du plus de points au moins.
+  const seuil = grosCoupDuNiveau(niveau)
+  const candidats = [...coupsSimples(rangees, dim, seuil), ...plans(rangees, dim, planDuNiveau(niveau), seuil)].map((c) => ({
+    ...c,
+    gain: c.poses.reduce((t, x) => t + x.gain, 0),
+    cases: c.poses.reduce((t, x) => t + x.cases, 0),
+    petite: Math.min(...c.poses.map((x) => x.cases)),
+  }))
+  const mieux = preferer(candidats, rangees, niveau)
+  candidats.sort((a, b) => (mieux(a, b) ? 1 : mieux(b, a) ? -1 : 0))
+  for (const c of candidats) groupes.push(c.poses.map((x) => ({ id: x.id, l: x.l, k: x.k, raison: 'points' })))
+  // 3. Les creux : les pièces qui les épousent, les plus grosses d'abord.
+  const creux = emboitements(rangees, dim).sort((a, b) => b.cases - a.cases || a.ouverts - b.ouverts)
+  for (const e of creux) groupes.push([{ id: e.id, l: e.l, k: e.k, raison: 'creux' }])
+  // Chaque pièce une fois : celles d'un groupe viennent ensemble (avec leur nombre), les groupes d'après ne les redonnent pas.
+  const vues = new Set()
+  const liste = []
+  for (const groupe of groupes) {
+    const neuves = groupe.filter((x) => !vues.has(x.id))
+    for (const x of neuves) liste.push(x)
+    for (const x of neuves) vues.add(x.id)
+  }
+  return liste
+}
+
+// Les `nombre` pièces utiles que la main (les `nMain` premières) et la future main reçoivent, au lieu d'un tirage : les premières de la
+// liste de piecesUtiles que `exclus` et `deja` (les pièces déjà proposées sur cette grille par les changements d'avant) n'écartent
+// pas, de la meilleure à la moins bonne, parmi celles qui se posent toutes (la main en entier, puis la future main sur la grille
+// qu'elle laisse). Une fois la liste parcourue (moins de `nombre` pièces trouvées), elle reprend au début, sans les pièces de `exclus`.
+// Rend { ids, poses, recommence } : les identifiants (au plus `nombre`, moins si la grille n'a pas assez de pièces utiles), leurs places,
+// et vrai si la liste a été reprise.
+export function choisirUtiles({ grille, niveau, nombre, nMain, exclus = [], deja = [] }) {
+  const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
+  const rangees = versMasques(grille)
+  const liste = piecesUtiles({ grille, niveau, nombre: Math.max(nMain, 1) })
+  const ids = []
+  const poses = []
+  const sePose = (candidates) => {
+    const main = candidates.slice(0, nMain)
+    const apercu = candidates.slice(nMain)
+    const m = placerMain(rangees, main.map((x) => x.id), dim, () => 0, main.map(({ id, l, k }) => ({ id, l, k })), BUDGET_UTILES)
+    if (m === null || m.epuise) return false
+    if (apercu.length === 0) return true
+    const a = placerMain(m.arrivee, apercu.map((x) => x.id), dim, () => 0, [], BUDGET_UTILES)
+    return a !== null && !a.epuise
+  }
+  const passe = (ecartes) => {
+    let essais = 0
+    for (const x of liste) {
+      if (ids.length >= nombre || essais >= UTILES_ESSAIS_MAX) return
+      if (ecartes.has(x.id) || poses.includes(x)) continue
+      essais++
+      if (!sePose([...poses, x])) continue
+      ids.push(x.id)
+      poses.push(x)
+    }
+  }
+  passe(new Set([...exclus, ...deja]))
+  const recommence = ids.length < nombre && deja.length > 0
+  if (recommence) passe(new Set(exclus))
+  return { ids, poses, recommence }
+}
+
+// Poses essayées au plus pour savoir si des pièces utiles se posent toutes, et pièces essayées au plus par choix.
+export const BUDGET_UTILES = 6_000
+export const UTILES_ESSAIS_MAX = 40
 
 // --- Le joueur glouton -------------------------------------------------------------------
 

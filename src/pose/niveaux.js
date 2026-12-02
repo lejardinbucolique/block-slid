@@ -128,6 +128,12 @@ export const PLANS = Object.freeze([3, 3, 3, 2, 2, 1, 1, 1, 1, 1])
 // dans une poche de leur forme), dans les places que les plans laissent ; 0 : aucune.
 export const EMBOITEMENTS = Object.freeze([2, 2, 1, 1, 1, 0, 0, 0, 0, 0])
 
+// Finir le tableau (BS81, emboitement.js : finir) : le plus de coups d'une suite qui vide la grille en entier, la main comprise, que la
+// main qui arrive (et le bonus changer) cherche à donner ; 0 : aucune recherche. Aux niveaux 1 et 2 seulement : on ne touche pas aux
+// niveaux 3 à 10. Une suite qui finit le tableau passe avant les gros coups et les creux (la grille vidée rapporte bonus et points), et
+// la pièce est donnée dans le sens exact que la grille demande.
+export const FINIR = Object.freeze([3, 3, 0, 0, 0, 0, 0, 0, 0, 0])
+
 // La part (sur 100) d'une forme dans le mélange des niveaux 1 et 2 (POIDS_FORMES_FACILES), ou null aux autres niveaux : de quoi départager des
 // pièces également utiles (scenario.js : grosCoups) selon la variété voulue.
 export const partDeForme = (niveau, forme) => (niveauValide(niveau) ? POIDS_FORMES_FACILES[niveau - NIVEAU_MIN]?.[forme] ?? null : null)
@@ -139,6 +145,7 @@ const duNiveau = (table, niveau) => table[Math.min(Math.max(niveau, NIVEAU_MIN),
 export const grosCoupDuNiveau = (niveau) => duNiveau(GROS_COUPS, niveau)
 export const planDuNiveau = (niveau) => duNiveau(PLANS, niveau)
 export const emboitementDuNiveau = (niveau) => duNiveau(EMBOITEMENTS, niveau)
+export const finirDuNiveau = (niveau) => duNiveau(FINIR, niveau)
 export const aideDuNiveau = (niveau) => duNiveau(AIDES, niveau)
 export const hostiliteDuNiveau = (niveau) => duNiveau(HOSTILITES, niveau)
 export const rangDuNiveau = (niveau) => duNiveau(RANGS, niveau)

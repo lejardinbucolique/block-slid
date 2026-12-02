@@ -50,12 +50,17 @@ test('la barre de 6 ne sort jamais au-dessus du niveau 2, ni en partie ni dans l
       e = poser(e, index, ligne, col)
     }
   }
-  // Les gros coups ne l'imposent à aucun niveau : une ligne à qui il manque six cases se finit avec les pièces de tous les niveaux.
+  // Les gros coups ne l'imposent à aucun niveau : une ligne à qui il manque six cases se finit avec les pièces de tous les niveaux. Mais
+  // BS81 : quand le tableau tout entier se finit d'une barre de 6 (aux niveaux 1 et 2 seulement, un seul coup), elle est donnée.
   const L = REGLAGES.colonnes
   const grille = Array.from({ length: REGLAGES.lignes }, (_, i) => (i === 4 ? Array.from({ length: L }, (_, j) => (j < 4 ? 'x' : null)) : Array(L).fill(null)))
-  for (const niveau of [1, 2]) {
+  for (const niveau of [3, 4, 6, 10]) {
     const r = grosCoups({ grille, niveau, main: ['bloc.0', 'bloc.0', 'bloc.0'] })
     for (const id of r ? r.main : []) assert.ok(!id.startsWith('barre6'), `niveau ${niveau} : ${r.main}`)
+  }
+  for (const niveau of [1, 2]) {
+    const r = grosCoups({ grille, niveau, main: ['bloc.0', 'bloc.0', 'bloc.0'] })
+    assert.deepEqual(r.imposees.map((x) => x.id), ['barre6.0'], `niveau ${niveau} : ${r.main}`)
   }
 })
 
