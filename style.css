@@ -1663,3 +1663,18 @@ button { font: inherit; color: inherit; }
    fond est déjà celui du jeu (le décor Uni de src/pose/pose.css). Sans effet pour block-slid. */
 html[data-jeu="block-pose"] body { background: #efe7dc; }
 html[data-jeu="block-pose"] #app > :not(#message):not(#pose) { visibility: hidden; }
+
+/* --- Confirmation avant « Rejouer » des réglages (BS82) ------------------------ */
+.confirmer { z-index: 20; }
+.confirmer p { font-size: 1.15rem; font-weight: 700; }
+.confirmer-recommencer {
+  font-weight: 700;
+  font-size: 1rem;
+  color: inherit;
+  background: rgba(255, 255, 255, .12);
+  border: 0;
+  border-radius: 12px;
+  padding: .7rem 1rem;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+}
+.confirmer-recommencer:active { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, .35); }

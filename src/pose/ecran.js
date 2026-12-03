@@ -75,6 +75,7 @@ import {
   oublierPartiePose,
   vibrer,
 } from '../ui/stockage.js'
+import { confirmerRejouer } from '../ui/confirmer.js'
 import { STYLE_UNI, stylesDebloques, nouveauxStyles, styleAutorise, resumeStyles } from '../ui/styles.js'
 
 // --- Réglages de l'écran (la seule place où les caler) ---------------------------------------
@@ -1328,7 +1329,10 @@ export async function demarrerJeu() {
   }
 
   $('pose-fin-rejouer').addEventListener('click', rejouer)
-  $('pose-rejouer').addEventListener('click', rejouer)
+  // Depuis les réglages, la partie n'est pas finie : on demande avant de l'effacer (BS82).
+  $('pose-rejouer').addEventListener('click', async () => {
+    if (await confirmerRejouer(racine)) rejouer()
+  })
 
   // --- Réglages ---------------------------------------------------------------------------
 

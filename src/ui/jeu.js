@@ -9,6 +9,7 @@
 // Un coup est montré pas à pas : le moteur rend la suite des instantanés
 // (dernierCoup.etapes) et l'écran les pose un par un, chacun pendant sa durée.
 
+import { confirmerRejouer } from './confirmer.js'
 import {
   REGLAGES,
   nouvellePartie,
@@ -636,7 +637,10 @@ export function demarrerJeu() {
   }
 
   $('fin-rejouer').addEventListener('click', rejouer)
-  $('rejouer').addEventListener('click', rejouer)
+  // Depuis les réglages, la partie n'est pas finie : on demande avant de l'effacer (BS82).
+  $('rejouer').addEventListener('click', async () => {
+    if (await confirmerRejouer(document.body)) rejouer()
+  })
 
   // --- Réglages -----------------------------------------------------------
 
