@@ -49,6 +49,7 @@ import {
   casesElevees,
   caseVisee,
   centreEffacement,
+  taillePoints,
   sensEffacement,
   tailleCellule,
   texteDefi,
@@ -76,6 +77,7 @@ import {
   vibrer,
 } from '../ui/stockage.js'
 import { confirmerRejouer } from '../ui/confirmer.js'
+import { dire, noterIncident } from '../ui/incidents.js'
 import { STYLE_UNI, stylesDebloques, nouveauxStyles, styleAutorise, resumeStyles } from '../ui/styles.js'
 
 // --- Réglages de l'écran (la seule place où les caler) ---------------------------------------
@@ -312,7 +314,7 @@ export async function demarrerJeu() {
   const fenetreReglages = reglages.querySelector('.fenetre')
   const ligneJeu = $('reglage-jeu')
   if (ligneJeu) fenetreReglages.insertBefore(ligneJeu, $('pose-reglage-vibration'))
-  for (const id of ['installation', 'version']) {
+  for (const id of ['installation', 'version', 'incidents']) {
     const el = $(id)
     if (el) fenetreReglages.append(el)
   }
@@ -327,6 +329,8 @@ export async function demarrerJeu() {
   let vibration = niveauVibration()
   let niveau = niveauPose()
   let etat = partieDepart()
+  // Ce que le journal des incidents (BS83) garde de la partie à chaque battement : où elle en était quand la page est morte.
+  dire(() => `block-pose niveau ${etat.niveau}, coup ${etat.coups}, série ${etat.serie}, score ${etat.score}, ${etat.scenario ? 'scénario' : 'sans scénario'}`)
   let visee = null // le bonus « supprimer » ou « tourner » qui attend qu'on touche une pièce
   let glisse = null // la pièce en train d'être tirée
   let tape = null // une pièce tournable touchée qui ne tient pas telle quelle : tape (elle tourne) ou glisser (elle se secoue)
@@ -366,7 +370,11 @@ export async function demarrerJeu() {
   // un fil de travail en cherche un autre pendant que le joueur joue, loin de l'écran ; la partie le prend quand il arrive,
   // avant la fin du tour s'il se peut. Sans fil de travail, ou s'il n'est pas prêt, le tirage de fin de tour cherche seul, à
   // effort réduit. La demande part après le geste (jamais dans le relâchement du doigt, BS59 et BS61).
-  const planificateur = creerFond()
+  const planificateur = creerFond({
+    surErreur: (detail) => {
+      try { noterIncident(window.localStorage, 'fil de travail', detail) } catch { /* rien à faire */ }
+    },
+  })
   let demandeEnVol = null
   let minuteurFond = null
   function planifierPlusTard() {
@@ -1101,7 +1109,7 @@ export async function demarrerJeu() {
     const effaces = coup.lignes.length + coup.colonnes.length
     const el = document.createElement('div')
     el.className = 'pose-points'
-    const taille = 0.75 + 0.2 * Math.min(effaces, 5) + 0.12 * (coup.multiplicateur - 1)
+    const taille = taillePoints(effaces, coup.multiplicateur)
     el.style.fontSize = `${cellule * taille}px`
     // Le point de départ en pixels de l'écran : le plateau, plus les 5 px de #pose-effets, plus la case.
     const couche = pointsCouche.getBoundingClientRect()

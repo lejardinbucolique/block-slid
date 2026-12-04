@@ -3,7 +3,7 @@
 // quand il n'y en a pas : pas de fil de travail sur cet appareil, fil tombé, scénario introuvable. L'écran ne l'attend
 // jamais : sans lui, le tirage de fin de tour cherche à effort réduit (reglages.js : REGLAGES_EN_JEU).
 
-export function creerFond() {
+export function creerFond({ surErreur = () => {} } = {}) {
   let fil = null
   let tombe = typeof Worker === 'undefined'
   let numero = 0
@@ -20,13 +20,15 @@ export function creerFond() {
           resoudre(data.plan ?? null)
         }
       }
-      fil.onerror = () => {
+      fil.onerror = (e) => {
+        surErreur(`${e?.message ?? 'erreur du fil de travail'}${e?.filename ? ` (${String(e.filename).split('/').pop()}:${e.lineno ?? 0})` : ''}`)
         tombe = true
         fil = null
         for (const resoudre of attente.values()) resoudre(null)
         attente.clear()
       }
-    } catch {
+    } catch (e) {
+      surErreur(`le fil de travail ne s'ouvre pas : ${e?.message ?? e}`)
       tombe = true
       fil = null
     }

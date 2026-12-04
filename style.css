@@ -483,6 +483,13 @@ button { font: inherit; color: inherit; }
 
 #version { font-size: .8rem; opacity: .6; text-align: center; min-height: 1em; }
 
+/* Le journal des incidents (BS83) : une ligne discrète sous la version, la liste au toucher. */
+#incidents { font-size: .75rem; opacity: .7; text-align: center; }
+#incidents[hidden] { display: none; }
+#incidents summary { cursor: pointer; }
+#incidents pre { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; margin: .4em 0; }
+#incidents button { font-size: .75rem; }
+
 /* --- Message discret : un nouveau style est débloqué (BS24) --------------------- */
 
 #message {

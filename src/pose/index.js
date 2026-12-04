@@ -12,6 +12,8 @@ export {
   centreEffacement,
   sensEffacement,
   tailleCellule,
+  TAILLE_POINTS_MAX,
+  taillePoints,
 } from './geste.js'
 export {
   PALETTE,

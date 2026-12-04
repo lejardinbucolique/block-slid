@@ -99,3 +99,11 @@ export function tailleCellule({ largeur, hauteur, fixe, colonnes, lignes, pieces
   const parHauteur = (hauteur - fixe) / (lignes + piecesEnCases)
   return Math.max(minimum, Math.floor(Math.min(parLargeur, parHauteur)))
 }
+
+// La taille, en cases, du texte des points qui montent : plus grosse avec le nombre de lignes et de colonnes effacées et avec la série,
+// plafonnée (BS83). Sans plafond de série (BS80), ×100 donnait un texte de 500 px de haut et de près de 2000 px de large, ×1500 de 7000 px :
+// des couches de dessin que le navigateur d'un téléphone n'a pas de quoi tenir.
+export const TAILLE_POINTS_MAX = 2.8
+export function taillePoints(effaces, multiplicateur) {
+  return Math.min(TAILLE_POINTS_MAX, 0.75 + 0.2 * Math.min(effaces, 5) + 0.12 * (Math.max(1, multiplicateur) - 1))
+}

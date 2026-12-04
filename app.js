@@ -1,6 +1,32 @@
 import { JEUX, JEU_PAR_DEFAUT, jeuxDisponibles, choixDeJeuVisible } from './src/jeux.js'
 import { jeuChoisi, retenirJeu } from './src/ui/stockage.js'
 import { suivreGestes, animationEnCours, rechargerApresGeste, verifierRegulierement } from './src/ui/mise-a-jour.js'
+import { installerGarde, suivreSession, lireIncidents, viderIncidents, resumeIncidents, detailIncidents } from './src/ui/incidents.js'
+
+// Le journal des incidents (BS83) : les erreurs que personne n'a rattrapées, les fins brutales de la page d'avant (onglet tué par le
+// navigateur) et les rechargements que la page fait d'elle-même, gardés avec l'heure et lisibles dans les réglages.
+const stockageIncidents = (() => { try { return window.localStorage } catch { return null } })()
+const stockageOnglet = (() => { try { return window.sessionStorage } catch { return null } })()
+const vide = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
+const incidents = suivreSession({ fenetre: window, doc: document, stockage: stockageIncidents ?? vide, session: stockageOnglet ?? vide })
+installerGarde({ fenetre: window, stockage: stockageIncidents ?? vide })
+
+// Le résumé des incidents, dans les réglages (le téléphone n'a pas de console) : touché, il montre la liste ; « Vider » l'efface.
+const incidentsEl = document.getElementById("incidents");
+if (incidentsEl && stockageIncidents) {
+  const resume = incidentsEl.querySelector("summary");
+  const detail = incidentsEl.querySelector("pre");
+  const vider = incidentsEl.querySelector("button");
+  const afficherIncidents = () => {
+    const liste = lireIncidents(stockageIncidents);
+    incidentsEl.hidden = liste.length === 0;
+    resume.textContent = resumeIncidents(liste);
+    detail.textContent = detailIncidents(liste);
+  };
+  vider.addEventListener("click", () => { viderIncidents(stockageIncidents); afficherIncidents(); });
+  afficherIncidents();
+  document.addEventListener("visibilitychange", afficherIncidents);
+}
 
 // Un point d'entrée par jeu, chargé seulement quand le jeu est choisi (BS39).
 const POINTS_ENTREE = {
@@ -25,6 +51,7 @@ if (choixDeJeuVisible()) {
   choix.addEventListener("change", () => {
     if (!JEUX.some((j) => j.id === choix.value)) return;
     retenirJeu(choix.value);
+    incidents.noter("rechargement", `changement de jeu : ${choix.value}`);
     location.reload();
   });
   document.getElementById("reglage-jeu").hidden = false;
@@ -77,9 +104,11 @@ POINTS_ENTREE[jeu]()
   .then((module) => module.demarrerJeu())
   .catch((err) => {
     console.error("Démarrage du jeu :", err);
+    incidents.noter("démarrage", err?.message || String(err));
     // Un jeu qui ne démarre pas ne laisse pas l'appli vide : on retombe sur block-slid.
     if (jeu !== JEU_PAR_DEFAUT) {
       retenirJeu(JEU_PAR_DEFAUT);
+      incidents.noter("rechargement", `le jeu ${jeu} ne démarre pas : retour à ${JEU_PAR_DEFAUT}`);
       location.reload();
     }
   });
@@ -98,7 +127,7 @@ if ("serviceWorker" in navigator) {
   const recharger = () => {
     if (recharge) return;
     recharge = true;
-    rechargerApresGeste({ occupe, recharger: () => location.reload() });
+    rechargerApresGeste({ occupe, recharger: () => { incidents.noter("rechargement", "nouvelle version"); location.reload() } });
   };
   sw.addEventListener("controllerchange", () => {
     if (!avaitControleur || recharge) return;
