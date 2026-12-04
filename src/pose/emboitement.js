@@ -307,7 +307,7 @@ function blocUnique(m) {
 // Les poses d'une seule pièce qui vident cette grille : [{ id, l, k }]. Une pose vide la grille quand tout ce qui s'y trouve, la
 // pièce comprise, part avec une ligne ou une colonne pleine : pour chaque case occupée, on choisit la ligne ou la colonne qui
 // l'emporte, et ce qui manque à ces lignes et colonnes est la pièce (si le catalogue du niveau en a une de cette forme).
-export function finisseursUniques(rangees, dim, niveau) {
+export function finisseursUniques(rangees, dim, niveau, depasse = null) {
   const { hauteur, largeur, plein } = dim
   // Le plus souvent la réponse est non, et dès la première case occupée : ni sa ligne ni sa colonne ne tient d'une pièce.
   let i0 = 0
@@ -324,7 +324,12 @@ export function finisseursUniques(rangees, dim, niveau) {
   const vus = new Set()
   // Les cases à combler, par rangée.
   const ajout = Array(hauteur).fill(0)
+  let pas = 0
+  let coupe = false
   const rec = (lignes, colonnes, cases) => {
+    // L'échéance de la recherche (BS85, scenario.js : creerEcheance) : passée, on rend ce qu'on a trouvé.
+    if (coupe) return
+    if (depasse !== null && (++pas & 255) === 0 && depasse()) { coupe = true; return }
     // La première case occupée que ni une ligne ni une colonne choisie n'emporte.
     let i = -1
     let j = -1
@@ -379,21 +384,24 @@ export function finisseursUniques(rangees, dim, niveau) {
 // (toutes les pièces et tous les sens qui la couvrent), jusqu'au dernier coup, qui vide la grille d'un coup (finisseursUniques). Les
 // suites sont rendues dans l'ordre de la recherche, au plus FINIR_SUITES_MAX, une par jeu de pièces ; une grille déjà vide n'a
 // rien à finir.
-export function suitesQuiVident(rangees, dim, { niveau, coups = FINIR_COUPS, budget = FINIR_BUDGET } = {}) {
+export function suitesQuiVident(rangees, dim, { niveau, coups = FINIR_COUPS, budget = FINIR_BUDGET, echeance = null } = {}) {
   // La même grille revient (le bonus changer répété, la main puis la liste des pièces utiles) : la recherche ne se refait pas.
   const cle = `${niveau}|${coups}|${budget}|${rangees.join(',')}`
   let suites = SUITES_VUES.get(cle)
   if (!suites) {
-    suites = chercherSuites(rangees, dim, niveau, coups, budget)
-    if (SUITES_VUES.size >= FINIR_MEMO_MAX) SUITES_VUES.clear()
-    SUITES_VUES.set(cle, suites)
+    suites = chercherSuites(rangees, dim, niveau, coups, budget, echeance)
+    // Une recherche coupée par l'échéance (BS85) n'est pas gardée : elle ne dépend plus du jeu seul, la prochaine fois elle ira plus loin.
+    if (echeance === null || !echeance()) {
+      if (SUITES_VUES.size >= FINIR_MEMO_MAX) SUITES_VUES.clear()
+      SUITES_VUES.set(cle, suites)
+    }
   }
   return suites
 }
 const SUITES_VUES = new Map()
 export const FINIR_MEMO_MAX = 64
 
-function chercherSuites(rangees, dim, niveau, coups, budget) {
+function chercherSuites(rangees, dim, niveau, coups, budget, depasse = null) {
   const { hauteur, largeur, plein } = dim
   if (rangees.every((r) => r === 0)) return []
   const { liste } = piecesDeFinir(niveau)
@@ -419,6 +427,8 @@ function chercherSuites(rangees, dim, niveau, coups, budget) {
   const vues = new Set()
   const perdus = new Set()
   let reste = budget
+  let descentes = 0
+  let coupe = false
   const ajouter = (poses) => {
     const cle = poses.map((x) => x.id).sort().join(' ')
     if (vues.has(cle)) return
@@ -426,10 +436,13 @@ function chercherSuites(rangees, dim, niveau, coups, budget) {
     suites.push({ poses })
   }
   const rec = (g, restants, poses) => {
+    // L'échéance passée (BS85) : plus de budget, la recherche rend les suites déjà trouvées.
+    if (coupe) return
+    if (depasse !== null && (++descentes & 15) === 0 && depasse()) { coupe = true; reste = 0; return }
     // La grille est vidée avant le dernier coup permis : la suite est finie.
     if (g.every((r) => r === 0)) { if (poses.length > 0) ajouter(poses); return }
     if (restants === 1) {
-      for (const u of finisseursUniques(g, dim, niveau)) ajouter(poses.concat(u))
+      for (const u of finisseursUniques(g, dim, niveau, depasse)) ajouter(poses.concat(u))
       return
     }
     // Un jeu de pièces de moins, depuis cette grille, qui n'a rien donné : inutile de le refaire.
@@ -487,9 +500,9 @@ function chercherSuites(rangees, dim, niveau, coups, budget) {
 // [{ poses: [{ id, l, k, effaces, gain, cases, points }], neuves: [id], effaces, points }] avec `neuves` les pièces à donner en plus
 // de la main pour jouer la suite, `points` ceux de la suite jouée dans son ordre. D'abord le moins de coups (le tableau se finit au
 // plus vite), puis le plus de points, puis le moins de pièces à donner.
-export function finir(rangees, dim, { main = [], niveau, coups = FINIR_COUPS, budget } = {}) {
+export function finir(rangees, dim, { main = [], niveau, coups = FINIR_COUPS, budget, echeance = null } = {}) {
   const liste = []
-  for (const { poses } of suitesQuiVident(rangees, dim, { niveau, coups, budget })) {
+  for (const { poses } of suitesQuiVident(rangees, dim, { niveau, coups, budget, echeance })) {
     const jouees = []
     let g = rangees
     let points = 0

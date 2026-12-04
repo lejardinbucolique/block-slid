@@ -2,8 +2,9 @@
 // Pour essayer d'autres valeurs : nouvellePartie({ reglages: { ...REGLAGES, plafondSerie: 8 } }).
 
 import { tirageGaranti, mainPosable, mainEfface, mainBesoins } from './tirage-garanti.js'
-import { planifier, grosCoups, choisirUtiles } from './scenario.js'
+import { planifier, grosCoups, choisirUtiles, creerEcheance } from './scenario.js'
 import { GAINS } from './gains.js'
+import { NIVEAU_APERCU_JOUABLE } from './niveaux.js'
 
 // Multiplicateur le plus haut d'une série de coups qui effacent : le deuxième
 // coup de suite double tout, le troisième triple... sans limite depuis BS80.
@@ -57,7 +58,19 @@ export const REGLAGES = Object.freeze({
 // quoi répondre vite sur un appareil lent ; le gros de la recherche (les pièges des niveaux difficiles) se fait pendant que
 // le joueur joue, dans un fil à part (fond.js), et le scénario ainsi refait est donné à la partie quand il arrive.
 export const EFFORT_EN_JEU = 0.3
+
+// L'échéance des recherches du fil principal (BS85), en millisecondes d'horloge : au-delà, la recherche s'arrête comme si son budget était
+// épuisé et le tirage d'avant le scénario prend le relais (vite : moins de 100 ms sur un ordinateur). Sans elle, la recherche des places de
+// la main pouvait aller jusqu'à ses 60 000 poses (un demi-seconde sur un ordinateur, des secondes sur un téléphone lent) au moment où le
+// joueur relâche la pièce : la page figée, ses touchers en attente, jusqu'au « la page ne répond pas » du système qui la ferme. Elle ne
+// vaut qu'aux niveaux où la future main se joue (1 et 2) : le tirage des niveaux 3 à 10 reste tel qu'il était. Chaque recherche a la sienne
+// (la future main et le scénario d'un même coup en ont chacune une).
+export const ECHEANCE_EN_JEU_MS = 100
+const echeanceDuNiveau = (niveau) => (niveau <= NIVEAU_APERCU_JOUABLE ? creerEcheance(ECHEANCE_EN_JEU_MS) : null)
+
 export const REGLAGES_EN_JEU = Object.freeze({
   ...REGLAGES,
-  scenario: (contexte) => planifier({ ...contexte, effort: EFFORT_EN_JEU }),
+  scenario: (contexte) => planifier({ ...contexte, effort: EFFORT_EN_JEU, echeance: echeanceDuNiveau(contexte.niveau) }),
+  grosCoups: (contexte) => grosCoups({ ...contexte, echeance: echeanceDuNiveau(contexte.niveau) }),
+  utiles: (contexte) => choisirUtiles({ ...contexte, echeance: echeanceDuNiveau(contexte.niveau) }),
 })

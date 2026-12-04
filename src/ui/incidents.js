@@ -4,14 +4,18 @@
 //   - « fin brutale » : la page d'avant s'est arrêtée alors qu'elle était à l'écran, sans fermeture ni rechargement voulus
 //     (le navigateur a tué l'onglet : plantage, manque de mémoire). Le dernier battement donne l'heure, la mémoire et la
 //     partie (niveau, série, score) à ce moment-là ;
-//   - « rechargement » : la page s'est rechargée d'elle-même (mise à jour, changement de jeu).
+//   - « rechargement » : la page s'est rechargée d'elle-même (mise à jour, changement de jeu) ;
+//   - « lenteur » : un calcul du jeu a gardé la page figée plus de CALCUL_LENT_MS (BS85), avec son nom et sa durée.
+// Le dernier geste du joueur et le dernier calcul commencé sont gardés avec chaque battement, et à l'instant même où ils changent : une
+// fin brutale dit alors ce que la page faisait quand elle s'est figée (un calcul commencé et jamais fini, BS85).
 // Le stockage peut manquer ou refuser : alors rien n'est gardé, la console reste.
 
 export const CLE_INCIDENTS = 'appli.incidents'
-export const CLE_SESSION = 'appli.session' // dans le stockage de l'onglet (sessionStorage) : il survit au rechargement de l'onglet, jamais à un autre onglet
+export const CLE_SESSION = 'appli.pages' // dans localStorage : une entrée par page vivante
 export const INCIDENTS_MAX = 30
 export const BATTEMENT_MS = 10_000
-const DETAIL_MAX = 300
+const DETAIL_MAX = 600
+export const CALCUL_LENT_MS = 400
 
 function lireJson(stockage, cle) {
   try {
@@ -62,43 +66,116 @@ export function installerGarde({ fenetre, stockage, maintenant }) {
 }
 
 let contexte = () => ''
+// Ce que fait la page, pour le dire quand elle meurt (BS85) : le dernier geste et le dernier calcul (fini ou non), gardés avec l'entrée de la page.
+const faits = { geste: null, calcul: null }
+let enregistrer = () => {} // posé par suivreSession : réécrit l'entrée de la page tout de suite
+let stockageSuivi = null
+const horlogeMs = () => (typeof performance !== 'undefined' && performance.now ? performance.now() : Date.now())
+
+// Le joueur a fait un geste (prise d'une pièce, pose, tape sur un bonus...) : gardé tout de suite, avant ce que le geste déclenche.
+export function noterGeste(texte, maintenant = () => new Date()) {
+  try {
+    faits.geste = { texte: String(texte).slice(0, 80), heure: maintenant().toISOString() }
+    enregistrer()
+  } catch { /* le journal ne doit rien casser */ }
+}
+
+// Joue `calcul()` en gardant son nom avant de le commencer et sa durée après : s'il fige la page, l'entrée dit « commencé, pas fini ».
+// Un calcul de plus de CALCUL_LENT_MS est noté en incident (« lenteur »), même quand la page survit. Rend ce que rend `calcul`.
+export function calculer(nom, calcul, maintenant = () => new Date(), horloge = horlogeMs) {
+  const debut = horloge()
+  try {
+    faits.calcul = { nom: String(nom).slice(0, 80), heure: maintenant().toISOString(), fini: false }
+    enregistrer()
+  } catch { /* le journal ne doit rien casser */ }
+  try {
+    return calcul()
+  } finally {
+    try {
+      const duree = Math.round(horloge() - debut)
+      faits.calcul = { ...faits.calcul, fini: true, duree }
+      if (duree >= CALCUL_LENT_MS && stockageSuivi) noterIncident(stockageSuivi, 'lenteur', `${faits.calcul.nom} : ${duree} ms`, maintenant)
+      enregistrer()
+    } catch { /* le journal ne doit rien casser */ }
+  }
+}
+
+// Le dernier geste et le dernier calcul d'une page morte, en une phrase (vide si rien n'a été noté).
+export function resumeFaits(vie) {
+  const heure = (iso) => (typeof iso === 'string' && iso.length >= 19 ? iso.slice(11, 19) : '?')
+  const morceaux = []
+  if (vie?.geste?.texte) morceaux.push(`dernier geste « ${vie.geste.texte} » à ${heure(vie.geste.heure)}`)
+  const c = vie?.calcul
+  if (c?.nom) morceaux.push(`dernier calcul « ${c.nom} » commencé à ${heure(c.heure)}, ${c.fini ? `fini en ${c.duree ?? '?'} ms` : 'jamais fini'}`)
+  return morceaux.join(', ')
+}
 // Le jeu dit où en est la partie (niveau, série, score) : le dernier battement le garde, pour savoir ce qui se passait quand la page est morte.
 export function dire(fournisseur) {
   contexte = typeof fournisseur === 'function' ? fournisseur : () => ''
 }
 
+// Remet à zéro ce que la page a fait (pour les essais).
+export function oublierFaits() {
+  faits.geste = null
+  faits.calcul = null
+}
+
 const megaoctets = (octets) => (Number.isFinite(octets) ? Math.round(octets / 1e5) / 10 : null)
 
-// Suit la vie de la page, dans `session` (le stockage de l'onglet : un rechargement ou une reprise après plantage le retrouve, un autre
-// onglet ouvert à côté ne le voit pas, et ne passe donc pas pour un plantage). Au démarrage, lit ce que la page d'avant a laissé : si elle était encore à l'écran (état « visible »), sans
-// avoir été fermée (pagehide) ni cachée (visibilitychange), elle est morte de l'extérieur : « fin brutale ». Puis écrit l'état de celle-ci
-// et le remet à jour toutes les BATTEMENT_MS tant qu'elle est visible. Rend { noter, arreter }.
-export function suivreSession({ fenetre, doc, stockage, session, maintenant = () => new Date(), minuteur = setInterval, arreter = clearInterval, memoire = () => fenetre.performance?.memory?.usedJSHeapSize }) {
-  const avant = lireJson(session, CLE_SESSION)
-  if (avant && avant.etat === 'visible') {
-    const m = avant.memoire == null ? '' : `, mémoire JS ${avant.memoire} Mo`
-    noterIncident(stockage, 'fin brutale', `dernier battement ${avant.battement ?? '?'}, ouverte depuis ${avant.debut ?? '?'}${m}${avant.partie ? `, ${avant.partie}` : ''}`, maintenant)
-  }
+// Suit la vie de la page (BS84). Chaque page écrit son état dans le stockage commun (localStorage), sous un identifiant qui lui est propre :
+// le stockage de l'onglet se perdait quand le navigateur tuait tout le processus, et la fin brutale n'était jamais vue. Au démarrage, une
+// entrée d'une autre page restée « visible » est une fin brutale si cette page est morte : elle ne tient plus son verrou (Web Locks, que le
+// système libère à la mort du processus), ou, faute de verrous, son dernier battement est trop vieux. Un autre onglet encore vivant n'est
+// donc pas pris pour un plantage. Une page cachée ou fermée efface son entrée : rien à signaler. Toutes les BATTEMENT_MS tant qu'elle est
+// visible, la page remet son entrée à jour. Rend { noter, arreter }.
+export function suivreSession({ fenetre, doc, stockage, maintenant = () => new Date(), minuteur = setInterval, arreter = clearInterval, memoire = () => fenetre.performance?.memory?.usedJSHeapSize, verrous = null, identifiant = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }) {
+  const lireTout = () => { const v = lireJson(stockage, CLE_SESSION); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} }
   const debut = maintenant().toISOString()
   let etat = doc.visibilityState === 'visible' ? 'visible' : 'cache'
-  const ecrire = () => ecrireJson(session, CLE_SESSION, { debut, battement: maintenant().toISOString(), etat, memoire: megaoctets(memoire()), partie: contexte() })
+  const ecrire = () => {
+    const tout = lireTout()
+    if (etat === 'ferme') delete tout[identifiant]
+    else tout[identifiant] = { debut, battement: maintenant().toISOString(), etat, memoire: megaoctets(memoire()), partie: contexte(), geste: faits.geste, calcul: faits.calcul }
+    ecrireJson(stockage, CLE_SESSION, tout)
+  }
+  stockageSuivi = stockage
+  enregistrer = () => { if (etat === 'visible') ecrire() }
+  // Le verrou de cette page, tenu jusqu'à sa mort.
+  try { verrous?.request?.(`appli.page.${identifiant}`, () => new Promise(() => {}))?.catch?.(() => {}) } catch { /* rien à faire */ }
+  const nettoyer = (tenus) => {
+    const tout = lireTout()
+    const limite = maintenant().getTime() - 3 * BATTEMENT_MS
+    for (const [id, vie] of Object.entries(tout)) {
+      if (id === identifiant) continue
+      const vivante = tenus ? tenus.has(`appli.page.${id}`) : Date.parse(vie?.battement) > limite
+      if (vivante) continue
+      delete tout[id]
+      if (vie?.etat === 'visible') {
+        const m = vie.memoire == null ? '' : `, mémoire JS ${vie.memoire} Mo`
+        noterIncident(stockage, 'fin brutale', `dernier battement ${vie.battement ?? '?'}, ouverte depuis ${vie.debut ?? '?'}${m}${vie.partie ? `, ${vie.partie}` : ''}${resumeFaits(vie) ? `, ${resumeFaits(vie)}` : ''}`, maintenant)
+      }
+    }
+    ecrireJson(stockage, CLE_SESSION, tout)
+  }
+  const interroger = verrous?.query ? Promise.resolve().then(() => verrous.query()).then((r) => new Set((r?.held ?? []).map((x) => x.name))).catch(() => null) : Promise.resolve(null)
   let id = null
   const regler = () => {
     etat = doc.visibilityState === 'visible' ? 'visible' : 'cache'
+    if (etat === 'cache') etat = 'ferme' // cachée : le navigateur peut la tuer sans que ce soit un plantage
     ecrire()
     if (etat === 'visible' && id === null) id = minuteur(ecrire, BATTEMENT_MS)
     else if (etat !== 'visible' && id !== null) { arreter(id); id = null }
   }
   doc.addEventListener('visibilitychange', regler)
   fenetre.addEventListener('pageshow', regler)
-  // Fermée ou rechargée par la page elle-même : rien d'anormal à signaler au prochain démarrage.
   fenetre.addEventListener('pagehide', () => {
     etat = 'ferme'
     ecrire()
     if (id !== null) { arreter(id); id = null }
   })
   regler()
-  return { noter: (type, detail) => noterIncident(stockage, type, detail, maintenant) }
+  const verifie = interroger.then(nettoyer)
+  return { noter: (type, detail) => noterIncident(stockage, type, detail, maintenant), verifie }
 }
 
 // Le résumé affiché dans les réglages : « 3 incidents notés, le dernier le 04/12/2026 14:02 : fin brutale », ou '' s'il n'y en a pas.

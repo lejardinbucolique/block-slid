@@ -6,9 +6,8 @@ import { installerGarde, suivreSession, lireIncidents, viderIncidents, resumeInc
 // Le journal des incidents (BS83) : les erreurs que personne n'a rattrapées, les fins brutales de la page d'avant (onglet tué par le
 // navigateur) et les rechargements que la page fait d'elle-même, gardés avec l'heure et lisibles dans les réglages.
 const stockageIncidents = (() => { try { return window.localStorage } catch { return null } })()
-const stockageOnglet = (() => { try { return window.sessionStorage } catch { return null } })()
 const vide = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
-const incidents = suivreSession({ fenetre: window, doc: document, stockage: stockageIncidents ?? vide, session: stockageOnglet ?? vide })
+const incidents = suivreSession({ fenetre: window, doc: document, stockage: stockageIncidents ?? vide, verrous: (() => { try { return navigator.locks ?? null } catch { return null } })() })
 installerGarde({ fenetre: window, stockage: stockageIncidents ?? vide })
 
 // Le résumé des incidents, dans les réglages (le téléphone n'a pas de console) : touché, il montre la liste ; « Vider » l'efface.
@@ -16,7 +15,7 @@ const incidentsEl = document.getElementById("incidents");
 if (incidentsEl && stockageIncidents) {
   const resume = incidentsEl.querySelector("summary");
   const detail = incidentsEl.querySelector("pre");
-  const vider = incidentsEl.querySelector("button");
+  const [vider, copier] = incidentsEl.querySelectorAll("button");
   const afficherIncidents = () => {
     const liste = lireIncidents(stockageIncidents);
     incidentsEl.hidden = liste.length === 0;
@@ -24,6 +23,12 @@ if (incidentsEl && stockageIncidents) {
     detail.textContent = detailIncidents(liste);
   };
   vider.addEventListener("click", () => { viderIncidents(stockageIncidents); afficherIncidents(); });
+  // Copier le journal pour l'envoyer (BS84) : le presse-papiers si le navigateur le permet, sinon le texte reste sélectionné.
+  copier?.addEventListener("click", async () => {
+    try { await navigator.clipboard.writeText(detail.textContent); copier.textContent = "Copié"; }
+    catch { const r = document.createRange(); r.selectNodeContents(detail); const sel = getSelection(); sel.removeAllRanges(); sel.addRange(r); copier.textContent = "Texte sélectionné, à copier"; }
+    setTimeout(() => { copier.textContent = "Copier le journal"; }, 3000);
+  });
   afficherIncidents();
   document.addEventListener("visibilitychange", afficherIncidents);
 }

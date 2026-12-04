@@ -77,7 +77,7 @@ import {
   vibrer,
 } from '../ui/stockage.js'
 import { confirmerRejouer } from '../ui/confirmer.js'
-import { dire, noterIncident } from '../ui/incidents.js'
+import { dire, noterIncident, noterGeste, calculer } from '../ui/incidents.js'
 import { STYLE_UNI, stylesDebloques, nouveauxStyles, styleAutorise, resumeStyles } from '../ui/styles.js'
 
 // --- Réglages de l'écran (la seule place où les caler) ---------------------------------------
@@ -807,11 +807,13 @@ export async function demarrerJeu() {
     const slot = e.target.closest?.('.pose-emplacement')
     if (!slot || e.pointerType === 'mouse' && e.button !== 0) return
     if (dialogueOuvert()) return
+    const pendantAnimation = Boolean(lecture)
     if (lecture) conclure()
     const index = Number(slot.dataset.index)
     // La main, et l'aperçu aux niveaux où il se joue (BS58) ; au-delà il ne fait que se montrer.
     const enMain = pieceA(etat, index)
     if (!enMain) return
+    noterGeste(`prise de la pièce ${index} (${enMain.id})${pendantAnimation ? ' pendant une animation' : ''}`)
     e.preventDefault()
     if (visee) {
       appliquerSurPiece(visee, index)
@@ -942,7 +944,8 @@ export async function demarrerJeu() {
     }
     // Déposée sur une place de la main ou de la future main (BS76) : la pièce s'y range, ou échange sa place avec celle qui y est.
     if (placeDeposee !== null) {
-      const suivant = placeDeposee === g.index ? null : deplacerPiece(etat, g.index, placeDeposee)
+      noterGeste(`dépôt de la pièce ${g.index} (${g.enMain.id}) à la place ${placeDeposee}`)
+      const suivant = placeDeposee === g.index ? null : calculer(`ranger ${g.index} vers ${placeDeposee}`, () => deplacerPiece(etat, g.index, placeDeposee))
       if (!suivant) {
         retour(g)
         return
@@ -963,7 +966,8 @@ export async function demarrerJeu() {
     g.fantome.remove()
     g.slot.classList.remove('leve')
     const avant = etat
-    const suivant = poser(etat, g.index, cible.ligne, cible.col)
+    noterGeste(`dépôt de la pièce ${g.index} (${g.enMain.id}) en ${cible.ligne},${cible.col}`)
+    const suivant = calculer(`poser ${g.index} ${g.enMain.id} en ${cible.ligne},${cible.col}`, () => poser(etat, g.index, cible.ligne, cible.col))
     if (!suivant) {
       retour(g)
       return
@@ -1225,12 +1229,14 @@ export async function demarrerJeu() {
       dessinerAide()
       return
     }
-    const suivant = sorte === 'changer' ? changerPieces(etat) : annulerCoup(etat)
+    noterGeste(`bonus ${sorte}`)
+    const suivant = calculer(`bonus ${sorte}`, () => (sorte === 'changer' ? changerPieces(etat) : annulerCoup(etat)))
     if (suivant) appliquerEtat(suivant)
   }
 
   function appliquerSurPiece(sorte, index) {
-    const suivant = sorte === 'supprimer' ? supprimerPiece(etat, index) : tournerPiece(etat, index)
+    noterGeste(`bonus ${sorte} sur la pièce ${index}`)
+    const suivant = calculer(`bonus ${sorte} sur ${index}`, () => (sorte === 'supprimer' ? supprimerPiece(etat, index) : tournerPiece(etat, index)))
     if (!suivant) return
     appliquerEtat(suivant)
   }

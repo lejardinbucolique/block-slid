@@ -13,6 +13,11 @@ import {
   dire,
   resumeIncidents,
   detailIncidents,
+  noterGeste,
+  calculer,
+  resumeFaits,
+  oublierFaits,
+  CALCUL_LENT_MS,
 } from '../src/ui/incidents.js'
 import { taillePoints, TAILLE_POINTS_MAX } from '../src/pose/index.js'
 
@@ -41,7 +46,7 @@ test('seuls les derniers incidents restent, et un détail trop long est coupé',
   })
   const liste = lireIncidents(s)
   assert.equal(liste.length, INCIDENTS_MAX)
-  assert.equal(liste.at(-1).detail.length, 300)
+  assert.equal(liste.at(-1).detail.length, 600)
   assert.equal(liste[0].detail, 'n6')
 })
 
@@ -72,61 +77,91 @@ test('les erreurs et les promesses non rattrapées sont notées', () => {
   assert.equal(liste[2].detail, 'texte')
 })
 
-function demarrer({ stockage, session, etat = 'visible', heures = ['2026-12-04T10:00:00Z'] } = {}) {
+function demarrer({ stockage, etat = 'visible', heures = ['2026-12-04T10:00:00Z'], verrous = null, identifiant = 'p' + Math.random() } = {}) {
   const doc = { visibilityState: etat, ...ecoutesFaux() }
   const fenetre = { ...ecoutesFaux(), performance: { memory: { usedJSHeapSize: 42e6 } } }
   const minuteurs = new Map(); let n = 0
-  const suivi = suivreSession({ fenetre, doc, stockage, session, maintenant: horloge(...heures), minuteur: (f, d) => { minuteurs.set(++n, { f, d }); return n }, arreter: (id) => minuteurs.delete(id) })
-  return { doc, fenetre, minuteurs, suivi }
+  const suivi = suivreSession({ fenetre, doc, stockage, verrous, identifiant, maintenant: horloge(...heures), minuteur: (f, d) => { minuteurs.set(++n, { f, d }); return n }, arreter: (id) => minuteurs.delete(id) })
+  return { doc, fenetre, minuteurs, suivi, identifiant }
 }
+const pages = (s) => JSON.parse(s.getItem(CLE_SESSION) ?? '{}')
 
-test('une page qui démarre propre ne signale rien, et bat toutes les 10 s tant qu\'elle est visible', () => {
-  const stockage = stockageFaux(); const session = stockageFaux()
+test('une page qui démarre propre ne signale rien, et bat toutes les 10 s tant que la page est visible', async () => {
+  const stockage = stockageFaux()
   dire(() => 'niveau 1, série 3')
-  const { doc, minuteurs } = demarrer({ stockage, session })
+  const { doc, minuteurs, suivi, identifiant } = demarrer({ stockage })
+  await suivi.verifie
   assert.deepEqual(lireIncidents(stockage), [])
-  const vie = JSON.parse(session.getItem(CLE_SESSION))
+  const vie = pages(stockage)[identifiant]
   assert.equal(vie.etat, 'visible')
   assert.equal(vie.memoire, 42)
   assert.equal(vie.partie, 'niveau 1, série 3')
   assert.deepEqual([...minuteurs.values()].map((m) => m.d), [BATTEMENT_MS])
   doc.visibilityState = 'hidden'; doc.emettre('visibilitychange')
   assert.equal(minuteurs.size, 0)
-  assert.equal(JSON.parse(session.getItem(CLE_SESSION)).etat, 'cache')
+  assert.equal(pages(stockage)[identifiant], undefined)
   dire(null)
 })
 
-test('une page d\'avant restée « visible », sans fermeture, est une fin brutale, avec sa mémoire et sa partie', () => {
-  const stockage = stockageFaux(); const session = stockageFaux()
-  session.setItem(CLE_SESSION, JSON.stringify({ debut: 'D', battement: 'B', etat: 'visible', memoire: 120.5, partie: 'niveau 2, série 40' }))
-  sansConsole(() => demarrer({ stockage, session }))
+test('une page précédente restée « visible » dont le verrou a disparu est une fin brutale, avec sa mémoire et sa partie', async () => {
+  const stockage = stockageFaux()
+  stockage.setItem(CLE_SESSION, JSON.stringify({ morte: { debut: 'D', battement: 'B', etat: 'visible', memoire: 120.5, partie: 'niveau 2, série 40' } }))
+  const verrous = { request: () => new Promise(() => {}), query: async () => ({ held: [] }) }
+  const { suivi, identifiant } = demarrer({ stockage, verrous })
+  await sansConsole(() => suivi.verifie)
   const [incident] = lireIncidents(stockage)
   assert.equal(incident.type, 'fin brutale')
   assert.match(incident.detail, /dernier battement B/)
   assert.match(incident.detail, /mémoire JS 120.5 Mo/)
   assert.match(incident.detail, /niveau 2, série 40/)
+  assert.deepEqual(Object.keys(pages(stockage)), [identifiant])
 })
 
-test('une page fermée, rechargée ou cachée ne laisse aucune fin brutale', () => {
-  for (const [moment, signaler] of [['pagehide', true], ['visibilitychange', false]]) {
-    const stockage = stockageFaux(); const session = stockageFaux()
-    const { doc, fenetre } = demarrer({ stockage, session })
-    if (signaler) fenetre.emettre('pagehide')
+test('un autre onglet qui tient encore son verrou ne fait pas un plantage', async () => {
+  const stockage = stockageFaux()
+  stockage.setItem(CLE_SESSION, JSON.stringify({ voisin: { debut: 'D', battement: 'B', etat: 'visible' } }))
+  const verrous = { request: () => new Promise(() => {}), query: async () => ({ held: [{ name: 'appli.page.voisin' }] }) }
+  const { suivi } = demarrer({ stockage, verrous })
+  await suivi.verifie
+  assert.deepEqual(lireIncidents(stockage), [])
+  assert.ok(pages(stockage).voisin)
+})
+
+test('sans verrous, seul un battement trop vieux compte comme une fin brutale', async () => {
+  const stockage = stockageFaux()
+  stockage.setItem(CLE_SESSION, JSON.stringify({
+    vieux: { debut: 'D', battement: '2026-12-04T09:00:00Z', etat: 'visible' },
+    frais: { debut: 'D', battement: '2026-12-04T09:59:55Z', etat: 'visible' },
+    cache: { debut: 'D', battement: '2026-12-04T08:00:00Z', etat: 'cache' },
+  }))
+  const { suivi } = demarrer({ stockage, heures: ['2026-12-04T10:00:00Z'] })
+  await sansConsole(() => suivi.verifie)
+  assert.equal(lireIncidents(stockage).length, 1)
+  assert.ok(pages(stockage).frais)
+  assert.equal(pages(stockage).vieux, undefined)
+})
+
+test('une page fermée ou cachée ne laisse aucune fin brutale', async () => {
+  for (const moment of ['pagehide', 'visibilitychange']) {
+    const stockage = stockageFaux()
+    const { doc, fenetre } = demarrer({ stockage })
+    if (moment === 'pagehide') fenetre.emettre('pagehide')
     else { doc.visibilityState = 'hidden'; doc.emettre('visibilitychange') }
-    sansConsole(() => demarrer({ stockage, session }))
+    const { suivi } = demarrer({ stockage, heures: ['2026-12-04T11:00:00Z'] })
+    await suivi.verifie
     assert.deepEqual(lireIncidents(stockage), [], moment)
   }
 })
 
 test('un retour au premier plan (pageshow) reprend les battements', () => {
-  const stockage = stockageFaux(); const session = stockageFaux()
-  const { fenetre, minuteurs } = demarrer({ stockage, session })
+  const stockage = stockageFaux()
+  const { fenetre, minuteurs, identifiant } = demarrer({ stockage })
   fenetre.emettre('pagehide')
   assert.equal(minuteurs.size, 0)
-  assert.equal(JSON.parse(session.getItem(CLE_SESSION)).etat, 'ferme')
+  assert.equal(pages(stockage)[identifiant], undefined)
   fenetre.emettre('pageshow')
   assert.equal(minuteurs.size, 1)
-  assert.equal(JSON.parse(session.getItem(CLE_SESSION)).etat, 'visible')
+  assert.equal(pages(stockage)[identifiant].etat, 'visible')
 })
 
 test('le résumé et le détail se lisent dans les réglages', () => {
@@ -146,4 +181,74 @@ test('les points qui montent grossissent avec la série, mais plus au-delà du p
   assert.ok(taillePoints(5, Number.MAX_SAFE_INTEGER) <= TAILLE_POINTS_MAX)
   // Une série qui ne compte pas (0 ou moins) ne rétrécit pas le texte.
   assert.equal(taillePoints(1, 0), taillePoints(1, 1))
+})
+
+// --- Le dernier geste et le dernier calcul (BS85) ---
+
+test('le geste et le calcul en cours sont gardés tout de suite, le calcul « pas fini » tant qu’il dure', () => {
+  oublierFaits()
+  const stockage = stockageFaux()
+  const { identifiant } = demarrer({ stockage })
+  noterGeste('prise de la pièce 2 (barre4.0)')
+  assert.equal(pages(stockage)[identifiant].geste.texte, 'prise de la pièce 2 (barre4.0)')
+  let pendant = null
+  const rendu = calculer('poser 2 barre4.0 en 3,4', () => { pendant = pages(stockage)[identifiant].calcul; return 'état' })
+  assert.equal(rendu, 'état')
+  assert.deepEqual([pendant.nom, pendant.fini], ['poser 2 barre4.0 en 3,4', false])
+  const apres = pages(stockage)[identifiant].calcul
+  assert.equal(apres.fini, true)
+  assert.equal(typeof apres.duree, 'number')
+  assert.deepEqual(lireIncidents(stockage), [])
+  oublierFaits()
+})
+
+test('un calcul qui lève est fini quand même, et son erreur remonte', () => {
+  oublierFaits()
+  const stockage = stockageFaux()
+  const { identifiant } = demarrer({ stockage })
+  assert.throws(() => calculer('boum', () => { throw new Error('non') }), /non/)
+  assert.equal(pages(stockage)[identifiant].calcul.fini, true)
+  oublierFaits()
+})
+
+test('un calcul plus long que le seuil est noté en incident « lenteur », un calcul court non', () => {
+  oublierFaits()
+  const stockage = stockageFaux()
+  demarrer({ stockage })
+  const horloge = (...t) => { let i = 0; return () => t[Math.min(i++, t.length - 1)] }
+  const heure = () => new Date('2026-12-04T10:00:00Z')
+  sansConsole(() => {
+    calculer('poser vite', () => 1, heure, horloge(0, 20))
+    calculer('poser lent', () => 1, heure, horloge(0, CALCUL_LENT_MS + 1))
+  })
+  const liste = lireIncidents(stockage)
+  assert.equal(liste.length, 1)
+  assert.deepEqual([liste[0].type, liste[0].detail], ['lenteur', `poser lent : ${CALCUL_LENT_MS + 1} ms`])
+  oublierFaits()
+})
+
+test('une fin brutale dit le dernier geste et le calcul commencé jamais fini', async () => {
+  const stockage = stockageFaux()
+  stockage.setItem(CLE_SESSION, JSON.stringify({
+    morte: {
+      debut: 'D', battement: 'B', etat: 'visible',
+      geste: { texte: 'dépôt de la pièce 1 (t.0) en 4,4', heure: '2026-12-04T14:02:11.123Z' },
+      calcul: { nom: 'poser 1 t.0 en 4,4', heure: '2026-12-04T14:02:11.130Z', fini: false },
+    },
+  }))
+  const verrous = { request: () => new Promise(() => {}), query: async () => ({ held: [] }) }
+  const { suivi } = demarrer({ stockage, verrous })
+  await sansConsole(() => suivi.verifie)
+  const [incident] = lireIncidents(stockage)
+  assert.match(incident.detail, /dernier geste « dépôt de la pièce 1 \(t\.0\) en 4,4 » à 14:02:11/)
+  assert.match(incident.detail, /dernier calcul « poser 1 t\.0 en 4,4 » commencé à 14:02:11, jamais fini/)
+})
+
+test('le résumé du dernier geste et du dernier calcul : fini avec sa durée, ou vide', () => {
+  assert.equal(resumeFaits({}), '')
+  assert.equal(resumeFaits(undefined), '')
+  assert.equal(
+    resumeFaits({ calcul: { nom: 'changer', heure: '2026-12-04T14:02:11.130Z', fini: true, duree: 850 } }),
+    'dernier calcul « changer » commencé à 14:02:11, fini en 850 ms',
+  )
 })
