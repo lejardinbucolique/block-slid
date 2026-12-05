@@ -235,10 +235,15 @@ export function detailIncidents(liste, formater = (iso) => new Date(iso).toLocal
 //     un minuteur qui tarde autant que les images, c'est la page entière qui ne tourne pas ; un minuteur à l'heure, c'est l'affichage seul
 //     (composition, GPU) qui cale ;
 //   - « longue tâche » : une tâche du fil principal de plus de LONGUE_TACHE_MS (PerformanceObserver longtask, si le navigateur le permet) ;
-//   - « gel », « reprise » (Page Lifecycle, la reprise avec la durée du gel), « retour du cache » (pageshow persisted), « visibilité ».
+//   - « gel », « reprise » (Page Lifecycle, la reprise avec la durée du gel), « retour du cache » (pageshow persisted), « visibilité »
+//     (avec document.hasFocus()), « cachée brièvement » (BS91).
 export const TROU_AFFICHAGE_MS = 500
 export const LONGUE_TACHE_MS = 200
 export const TIC_MS = 100
+// Une page cachée puis revenue en moins de CACHEE_BREVE_MS sans que la personne ne sorte de l'appli : signature probable du plantage
+// visible (perte de la surface de Chrome, redémarrage du GPU), notée « cachée brièvement » avec le dernier geste et le dernier calcul (BS91).
+export const CACHEE_BREVE_MS = 10000
+const f1s = (x) => String(Math.round(x * 10) / 10).replace('.', ',')
 export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () => new Date(), horloge = horlogeMs, image = (f) => fenetre.requestAnimationFrame(f), Observateur = fenetre.PerformanceObserver, memoire = () => fenetre.performance?.memory?.usedJSHeapSize, minuteur = (f) => fenetre.setInterval(f, TIC_MS) }) {
   const noter = (type, detail) => noterIncident(stockage, type, detail, maintenant)
   const visible = () => doc.visibilityState === 'visible'
@@ -295,5 +300,20 @@ export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () =>
     noter('reprise', detail)
   })
   fenetre.addEventListener('pageshow', (e) => { if (e?.persisted) { derniere = null; noter('retour du cache', 'page rendue depuis le cache de navigation') } })
-  doc.addEventListener('visibilitychange', () => { derniere = null; noter('visibilité', visible() ? 'visible' : 'cachée') })
+  let cacheeA = null // l'heure murale du passage en « cachée »
+  doc.addEventListener('visibilitychange', () => {
+    derniere = null
+    const focus = () => { try { return typeof doc.hasFocus === 'function' ? `, focus ${doc.hasFocus() ? 'oui' : 'non'}` : '' } catch { return '' } }
+    noter('visibilité', (visible() ? 'visible' : 'cachée') + focus())
+    try {
+      const mur = maintenant().getTime()
+      if (!visible()) { cacheeA = mur; return }
+      if (cacheeA != null && mur - cacheeA < CACHEE_BREVE_MS) {
+        const morceaux = [`${f1s((mur - cacheeA) / 1000)} s`]
+        if (resumeFaits(faits)) morceaux.push(resumeFaits(faits))
+        noter('cachée brièvement', morceaux.join(', ') + focus())
+      }
+      cacheeA = null
+    } catch { /* le journal ne doit rien casser */ }
+  })
 }

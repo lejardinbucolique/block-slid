@@ -321,3 +321,21 @@ test("BS90 : le trou d'affichage dit le plus long écart d'un minuteur, pour sé
     else assert.ok(ecart >= 2000, `${nom} : ${ecart}`)
   }
 })
+
+test('BS91 : une page cachée moins de 10 s puis revenue est notée « cachée brièvement », avec le focus ; au-delà, rien de plus', async () => {
+  const { surveillerAffichage } = await import('../src/ui/incidents.js')
+  const s = stockageFaux()
+  let focus = false
+  const doc = { ...ecoutesFaux(), visibilityState: 'visible', hasFocus: () => focus }
+  let t = 0
+  sansConsole(() => surveillerAffichage({ fenetre: ecoutesFaux(), doc, stockage: s, horloge: () => t, maintenant: () => new Date(Date.UTC(2026, 11, 5) + t), image: () => {}, minuteur: () => {}, Observateur: null }))
+  const basculer = (etat, ms) => { t += ms; doc.visibilityState = etat; sansConsole(() => doc.emettre('visibilitychange')) }
+  basculer('hidden', 1000); focus = true; basculer('visible', 2300)
+  const l = lireIncidents(s)
+  assert.equal(l.length, 3)
+  assert.equal(l[2].type, 'cachée brièvement')
+  assert.match(l[2].detail, /^2,3 s.*focus oui$/)
+  assert.match(l[0].detail, /^cachée, focus non$/)
+  basculer('hidden', 1000); basculer('visible', 15000)
+  assert.equal(lireIncidents(s).length, 5)
+})

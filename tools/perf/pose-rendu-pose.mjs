@@ -1,0 +1,169 @@
+// Le rendu d'une pose de block-pose (BS91) : ce que coûtent à l'affichage une pose simple, une pose qui efface une ligne, une pose
+// qui en efface plusieurs, et la pose de la dernière pièce de la main (la future main arrive, la main se renouvelle).
+// Chrome headless, CPU ralenti, écran de téléphone émulé, vrai geste au doigt. Pour chaque scénario et chaque style : la plus longue
+// image et le nombre d'images au-dessus de 33 et 100 ms dans la seconde qui suit le relâchement, le détail de la trace (style, mise en
+// page, peinture, rastérisation, composition), le nombre de couches et leur mémoire au plus fort (LayerTree), et ce que la pose crée
+// (éléments ajoutés, animations et leurs propriétés, éléments avec will-change ou filter calculés).
+// Usage : RATE=6 node pose-rendu-pose.mjs <dépôt> [styles] [scénarios] [largeur] [hauteur]
+//   scénarios : simple,ligne1,lignes2,lignes4,fin (tous par défaut)  NIVEAU=1  ESSAIS=2  GPU=1 (sans --disable-gpu)  DETAIL=1 (chaque essai)
+import { spawn } from 'node:child_process'
+import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { tmpdir } from 'node:os'
+import { join, extname } from 'node:path'
+import { createServer } from 'node:http'
+import { pathToFileURL } from 'node:url'
+
+const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
+const PORT = 9401
+const TOUS = 'uni,laine,beton,bois,bonbon,papier,metal,verre,marbre,neon,gemme'
+const [, , dossier, LISTE = TOUS, SCEN = 'simple,ligne1,lignes2,lignes4,fin', LARG = '412', HAUT = '800'] = process.argv
+const W = Number(LARG), H = Number(HAUT)
+const STYLES = LISTE.split(',')
+const SCENARIOS = SCEN.split(',')
+const racine = existsSync(join(dossier, 'index.html')) ? dossier : join(process.cwd(), 'maj', dossier)
+const { depuisTexte, exporterPartie, PALETTE } = await import(pathToFileURL(join(racine, 'src/pose/index.js')).href)
+
+const profil = mkdtempSync(join(tmpdir(), 'bs-pr-'))
+const options = ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-data-dir=${profil}`, '--no-first-run', 'about:blank']
+if (!process.env.GPU) options.splice(1, 0, '--disable-gpu')
+const chrome = spawn(CHROME, options, { stdio: 'ignore' })
+const attendre = (ms) => new Promise((r) => setTimeout(r, ms))
+const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.webp': 'image/webp' }
+const serveur = createServer((req, res) => {
+  let p = new URL(req.url, 'http://x').pathname
+  if (p.endsWith('/')) p += 'index.html'
+  const f = join(racine, p)
+  if (!existsSync(f)) { res.writeHead(404); res.end(); return }
+  res.writeHead(200, { 'content-type': MIME[extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-store' })
+  res.end(readFileSync(f))
+}).listen(8801, '127.0.0.1')
+
+let ws, id = 0
+const attentes = new Map()
+const evenements = []
+let couches = [], picCouches = null
+async function connecter() {
+  for (let i = 0; i < 50; i++) {
+    try { const l = await (await fetch(`http://127.0.0.1:${PORT}/json`)).json(); const p = l.find((x) => x.type === 'page'); if (p) return p.webSocketDebuggerUrl } catch {}
+    await attendre(200)
+  }
+  throw new Error('Chrome ne répond pas')
+}
+const cdp = (method, params = {}) => new Promise((res, rej) => { const n = ++id; attentes.set(n, { res, rej }); ws.send(JSON.stringify({ id: n, method, params })) })
+const evalJs = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails)); return r.result.value }
+const J = (x) => JSON.stringify(x)
+const BASE = 'http://127.0.0.1:8801/'
+const f1 = (x) => String(Math.round(x * 10) / 10)
+
+const ids = PALETTE.map((c) => c.id)
+const reserve = { supprimer: 3, tourner: 3, changer: 3, annuler: 3 }
+const defi = { points: 99999, coups: 8, scoreDebut: 0, coupsFaits: 0 }
+const NIVEAU = Number(process.env.NIVEAU ?? 1)
+// Le haut de la grille (lignes 0 à 4) vide, un milieu de partie mêlé et sans ligne pleine (lignes 5 à 9).
+const mele = (l, c) => (l < 5 || (l + c * 2) % 5 === 0 ? null : ids[(l * 3 + c) % 20])
+// Chaque scénario : la partie, l'index de la pièce de la main à poser, et la case visée (ligne, colonne du coin haut gauche, taille).
+function scenario(nom, graine) {
+  const base = { reserve, niveau: NIVEAU, graine, defi }
+  let e, piece, cible, grille
+  if (nom === 'simple' || nom === 'fin') {
+    const enCours = nom === 'fin' ? [null, null, 'bloc.0'] : ['coin.0', 'barre3.0', 'bloc.0']
+    e = depuisTexte({ ...base, enCours, suivantes: ['barre2.0', 'coin.0', 'carre2.0'] })
+    piece = 2; cible = { l: 1, c: 4, h: 1, w: 1 }
+    grille = Array.from({ length: 10 }, (_, l) => Array.from({ length: 10 }, (_, c) => mele(l, c)))
+  } else {
+    // La ligne 9 a ses six premières cases, la barre de 4 la complète ; `pleines` lignes déjà pleines au-dessus partent avec elle.
+    const pleines = { ligne1: 0, lignes2: 1, lignes4: 3 }[nom]
+    e = depuisTexte({ ...base, enCours: ['barre4.0', 'bloc.0', 'barre2.0'], suivantes: ['bloc.0', 'barre2.0', 'coin.0'] })
+    piece = 0; cible = { l: 9, c: 6, h: 1, w: 4 }
+    grille = Array.from({ length: 10 }, (_, l) => Array.from({ length: 10 }, (_, c) => {
+      if (l === 9) return c < 6 ? ids[c % 20] : null
+      if (l >= 9 - pleines) return ids[(l * 7 + c) % 20]
+      return mele(l, c)
+    }))
+  }
+  const ex = JSON.parse(J(exporterPartie(e)))
+  ex.grille = grille
+  ex.enCours = ex.enCours.map((p, i) => p && { ...p, couleur: ['framboise', 'turquoise', 'citron'][i] })
+  ex.suivantes = ex.suivantes.map((p, i) => p && { ...p, couleur: ['orange', 'violet', 'sapin'][i] })
+  return { partie: ex, piece, cible }
+}
+async function charger(partie, style) {
+  await cdp('Page.navigate', { url: BASE }); await attendre(300)
+  await evalJs(`(() => { localStorage.clear(); localStorage.setItem('appli.jeu', 'block-pose'); localStorage.setItem('block-pose.meilleur', '2000000'); localStorage.setItem('block-pose.style', ${J(style)});
+    localStorage.setItem('block-pose.reserve', ${J(J(reserve))}); localStorage.setItem('block-pose.partie', ${J(J(partie))}) })()`)
+  await cdp('Page.navigate', { url: BASE }); await attendre(1800)
+}
+const toucher = (type, x, y) => cdp('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] })
+const geom = () => evalJs(`(() => { const g = document.getElementById('pose-grille').getBoundingClientRect(); const cell = parseFloat(getComputedStyle(document.getElementById('pose')).getPropertyValue('--cell'));
+  return { g: { x: g.left, y: g.top }, cell, emp: [...document.querySelectorAll('#pose-main .pose-emplacement')].map(s => { const p = s.querySelector('.pose-piece'); if (!p) return null; const r = p.getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 } }) } })()`)
+const metriques = async () => Object.fromEntries((await cdp('Performance.getMetrics')).metrics.map((m) => [m.name, m.value]))
+const instrumenter = () => evalJs(`(() => { window.__t = []; window.__a = []; window.__n0 = document.getElementsByTagName('*').length; window.__nmax = window.__n0;
+  const f = (t) => { window.__t.push(t); window.__nmax = Math.max(window.__nmax, document.getElementsByTagName('*').length);
+    for (const a of document.getAnimations()) if (!a.__vu) { a.__vu = 1; const k = a.effect?.getKeyframes?.() ?? []; const props = new Set(); for (const x of k) for (const p of Object.keys(x)) if (!['offset', 'computedOffset', 'easing', 'composite'].includes(p)) props.add(p); window.__a.push([...props].sort().join('+') || '?') }
+    window.__r = requestAnimationFrame(f) }; window.__r = requestAnimationFrame(f); return 1 })()`)
+const lire = () => evalJs(`(() => { cancelAnimationFrame(window.__r); const t = window.__t; const d = t.slice(1).map((x, i) => x - t[i]); const props = {}; for (const p of window.__a) props[p] = (props[p] ?? 0) + 1;
+  const wc = [...document.querySelectorAll('#pose *')].filter((e) => { const s = getComputedStyle(e); return s.willChange !== 'auto' }).length;
+  return { max: d.reduce((m, x) => Math.max(m, x), 0), plus33: d.filter((x) => x > 33.4).length, plus100: d.filter((x) => x > 100).length, anims: window.__a.length, props, ajoutes: window.__nmax - window.__n0, willChange: wc } })()`)
+
+function resumeTrace() {
+  const voulus = { UpdateLayoutTree: 'style', Layout: 'mise', PrePaint: 'prepeint', Paint: 'peint', Layerize: 'couches', Commit: 'commit', RasterTask: 'raster', 'Decode Image': 'decode', ImageDecodeTask: 'decode', FunctionCall: 'js', EventDispatch: 'evt' }
+  const r = {}
+  for (const e of evenements) if (e.ph === 'X' && voulus[e.name]) { const k = voulus[e.name]; r[k] = (r[k] ?? 0) + e.dur / 1000 }
+  return r
+}
+const surfaceCouches = (l) => { const d = l.filter((x) => x.drawsContent); return { n: l.length, dessinent: d.length, mo: d.reduce((s, x) => s + x.width * x.height, 0) * 4 * 4 / 1e6 } }
+
+async function essai(style, nom, graine) {
+  const { partie, piece, cible } = scenario(nom, graine)
+  await charger(partie, style)
+  const gm = await geom(); const de = gm.emp[piece]
+  if (!de) throw new Error(`pas de pièce ${piece} en main (${nom})`)
+  const vx = gm.g.x + (cible.c + cible.w / 2) * gm.cell, vy = gm.g.y + (cible.l + cible.h) * gm.cell + 1.8 * gm.cell
+  await toucher('touchStart', de.x, de.y); await attendre(150)
+  for (let s = 1; s <= 20; s++) { await toucher('touchMove', de.x + ((vx - de.x) * s) / 20, de.y + ((vy - de.y) * s) / 20); await attendre(8) }
+  await attendre(250)
+  const avant = surfaceCouches(couches); picCouches = avant
+  evenements.length = 0
+  await cdp('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline,blink,cc', transferMode: 'ReportEvents' })
+  const m0 = await metriques(); await instrumenter()
+  await toucher('touchEnd'); await attendre(1000)
+  const r = await lire(); const m1 = await metriques()
+  const fini = new Promise((res) => { globalThis.__fin = res }); await cdp('Tracing.end'); await fini
+  const apres = await evalJs(`(() => { const e = JSON.parse(localStorage.getItem('block-pose.partie')); return { pleines: e.grille.flat().filter((x) => x).length, main: e.enCours.map((x) => x?.id ?? '-').join(',') } })()`)
+  const avantPleines = partie.grille.flat().filter((x) => x).length
+  return { ...r, tache: (m1.TaskDuration - m0.TaskDuration) * 1000, trace: resumeTrace(), avant, pic: picCouches, cases: `${avantPleines}→${apres.pleines}`, main: apres.main }
+}
+
+async function main() {
+  ws = new WebSocket(await connecter())
+  await new Promise((r) => ws.addEventListener('open', r))
+  ws.addEventListener('message', (m) => {
+    const d = JSON.parse(m.data)
+    if (d.id && attentes.has(d.id)) { const a = attentes.get(d.id); attentes.delete(d.id); d.error ? a.rej(new Error(JSON.stringify(d.error))) : a.res(d.result) }
+    else if (d.method === 'Tracing.dataCollected') evenements.push(...d.params.value)
+    else if (d.method === 'Tracing.tracingComplete') globalThis.__fin?.()
+    else if (d.method === 'LayerTree.layerTreeDidChange') {
+      couches = d.params.layers ?? couches
+      if (picCouches) { const s = surfaceCouches(couches); if (s.mo > picCouches.mo || s.n > picCouches.n) picCouches = { n: Math.max(s.n, picCouches.n), dessinent: Math.max(s.dessinent, picCouches.dessinent), mo: Math.max(s.mo, picCouches.mo) } }
+    }
+  })
+  await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Performance.enable'); await cdp('DOM.enable'); await cdp('LayerTree.enable')
+  await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile: true })
+  await cdp('Emulation.setTouchEmulationEnabled', { enabled: true })
+  const RATE = Number(process.env.RATE ?? 6)
+  await cdp('Emulation.setCPUThrottlingRate', { rate: RATE })
+  const ESSAIS = Number(process.env.ESSAIS ?? 2)
+  console.log(`CPU ralenti x${RATE}, niveau ${NIVEAU}, ${W}x${H}, ${ESSAIS} essais ; temps de trace en ms cumulés sur la seconde qui suit le relâchement`)
+  for (const nom of SCENARIOS) for (const style of STYLES) {
+    const rs = []
+    for (let k = 0; k < ESSAIS; k++) {
+      const r = await essai(style, nom, 5 + k); rs.push(r)
+      if (process.env.DETAIL) console.log('   ', style, nom, J(r))
+    }
+    const pire = rs.reduce((a, b) => (b.max > a.max ? b : a))
+    const t = pire.trace, x = (k) => f1(t[k] ?? 0)
+    const props = Object.entries(pire.props).map(([p, n]) => `${p}:${n}`).join(' ')
+    console.log(`${nom.padEnd(7)} ${style.padEnd(7)} image max ${f1(pire.max).padStart(5)} (${pire.plus33} >33, ${pire.plus100} >100)  tâches ${f1(pire.tache).padStart(5)}  style ${x('style')} mise ${x('mise')} prépeint ${x('prepeint')} peint ${x('peint')} raster ${x('raster')} décodage ${x('decode')} couches ${x('couches')} commit ${x('commit')} js ${x('js')}  |  couches ${pire.avant.n}→${pire.pic.n} (dessinent ${pire.avant.dessinent}→${pire.pic.dessinent}), mémoire ${f1(pire.avant.mo)}→${f1(pire.pic.mo)} Mo  |  +${pire.ajoutes} éléments, will-change ${pire.willChange}, ${pire.anims} animations [${props}]  |  cases ${pire.cases}, main ${pire.main}`)
+  }
+}
+try { await main() } catch (e) { console.log('ERREUR', e.stack ?? e.message) } finally { try { chrome.kill() } catch {} serveur.close(); process.exit(0) }
