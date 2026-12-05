@@ -783,14 +783,7 @@ test('le scénario en jeu : les réglages de l\'appareil cherchent à effort ré
   assert.notEqual(REGLAGES_EN_JEU.scenario, planifier)
   const plan = REGLAGES_EN_JEU.scenario({ grille: grilleDeTexte(CAPTURE), niveau: 10, fixes: ['bloc.0'], aleatoire: generateur(1) })
   assert.equal(videApres(masques(CAPTURE), plan.suite, DIM), true)
-  // Seules les recherches du fil principal ont une échéance sur l'appareil (BS85, pose-echeance.test.js) : le reste est le même.
-  const AVEC_ECHEANCE = ['scenario', 'grosCoups', 'utiles']
-  for (const k of Object.keys(REGLAGES)) if (!AVEC_ECHEANCE.includes(k)) assert.equal(REGLAGES_EN_JEU[k], REGLAGES[k], k)
-  // Aux niveaux 3 et plus, sans échéance, les gros coups et les pièces utiles rendent ce que rendaient les réglages des essais.
-  const contexte = { grille: grilleDeTexte(CAPTURE), niveau: 10, main: ['bloc.0'], nombre: 3 }
-  assert.deepEqual(REGLAGES_EN_JEU.grosCoups(contexte), REGLAGES.grosCoups(contexte))
-  const utiles = { grille: grilleDeTexte(CAPTURE), niveau: 10, nombre: 3, nMain: 3 }
-  assert.deepEqual(REGLAGES_EN_JEU.utiles(utiles), REGLAGES.utiles(utiles))
+  for (const k of Object.keys(REGLAGES)) if (k !== 'scenario') assert.equal(REGLAGES_EN_JEU[k], REGLAGES[k], k)
 })
 
 // --- Tirages de référence du scénario -----------------------------------------------------------

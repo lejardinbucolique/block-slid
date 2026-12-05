@@ -363,28 +363,16 @@ export const BUDGET_AUTRES_PLACEMENTS = 6_000
 // Façons différentes de placer la main, dont on garde le meilleur scénario.
 export const PLACEMENTS = 3
 
-// Une échéance (BS85) : `depasse()` dit si `ms` millisecondes se sont écoulées depuis maintenant ; null sans limite (`ms` absent ou nul).
-// Sur l'appareil, les recherches du fil principal en reçoivent une (reglages.js : REGLAGES_EN_JEU) : un téléphone lent y passait des
-// secondes, la page figée, jusqu'à ce que le système la dise « ne répond pas ». Une recherche qui la dépasse s'arrête comme si son budget
-// était épuisé : le tirage d'avant le scénario prend le relais. Sans échéance, la recherche ne dépend que de son budget, donc du jeu seul.
-export function creerEcheance(ms, horloge = () => performance.now()) {
-  if (!(ms > 0)) return null
-  const fin = horloge() + ms
-  return () => horloge() >= fin
-}
-
 // Une place pour chacune des pièces `ids` (dans un ordre libre, lignes et colonnes pleines effacées entre deux
 // poses) : { poses: [{ id, l, k }], arrivee } dans l'ordre où elles se posent ; null s'il n'y en a pas ; { epuise }
 // si le budget est dépassé avant de conclure. `conseils` : des places { id, l, k } à essayer d'abord (le témoin du
 // scénario d'avant), dans l'ordre où il les posait ; sans conseil, le départ est tiré au hasard pour que deux
-// recherches donnent des places différentes. `depasse` : l'échéance de la recherche (creerEcheance), qui la déclare épuisée quand le
-// temps est écoulé, vérifiée toutes les 64 descentes.
-export function placerMain(rangees, ids, dim, aleatoire, conseils = [], budget = BUDGET_PLACEMENT, depasse = null) {
+// recherches donnent des places différentes.
+export function placerMain(rangees, ids, dim, aleatoire, conseils = [], budget = BUDGET_PLACEMENT) {
   const { hauteur, largeur, plein } = dim
   const pieces = ids.map(infos)
   let reste = budget
   let epuise = false
-  let descentes = 0
   const perdus = new Set()
   const libres = conseils.slice()
   const conseil = pieces.map((p) => {
@@ -410,7 +398,6 @@ export function placerMain(rangees, ids, dim, aleatoire, conseils = [], budget =
 
   function descendre(grille, restantes, poses) {
     if (restantes.length === 0) return { poses, arrivee: grille }
-    if (depasse !== null && (++descentes & 63) === 0 && depasse()) { epuise = true; return null }
     const cle = restantes.length < pieces.length ? `${restantes.join('')}|${grille.join(',')}` : null
     if (cle !== null && perdus.has(cle)) return null
     const decalage = Math.floor(aleatoire() * restantes.length)
@@ -537,7 +524,7 @@ function preferer(candidats, g, niveau) {
 // retirées une à une, tant qu'il en reste) ; sinon { main, imposees } : la main au complet (celle d'avant, ses places changées, les pièces
 // en plus au bout), et pour les pièces imposées leur place { id, l, k, effaces, gain, cases, points } où elles font leur coup, dans
 // l'ordre où elles se posent (un conseil pour le scénario).
-export function grosCoups({ grille, niveau, main, nombre = main.length, echeance = null }) {
+export function grosCoups({ grille, niveau, main, nombre = main.length }) {
   const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
   const seuil = grosCoupDuNiveau(niveau)
   const piecesMax = planDuNiveau(niveau)
@@ -553,7 +540,7 @@ export function grosCoups({ grille, niveau, main, nombre = main.length, echeance
   // exact que le creux de la grille demande.
   let fini = false
   if (finirDuNiveau(niveau) > 0) {
-    const suites = suitesPourFinir(rangees, dim, main, niveau, FINIR_ECART_COUPS, echeance)
+    const suites = suitesPourFinir(rangees, dim, main, niveau)
     // La main finit déjà le tableau : rien à changer.
     if (suites.some((s) => s.neuves.length === 0)) return null
     const suite = suites.find((s) => s.neuves.length <= libres())
@@ -627,7 +614,7 @@ export function grosCoups({ grille, niveau, main, nombre = main.length, echeance
       if (j < nombre - main.length) nouvelle.push(x.id)
       else nouvelle[cedent[j - (nombre - main.length)]] = x.id
     })
-    const posee = placerMain(rangees, nouvelle, dim, () => 0, gardes.map(({ id, l, k }) => ({ id, l, k })), BUDGET_PLACEMENT, echeance)
+    const posee = placerMain(rangees, nouvelle, dim, () => 0, gardes.map(({ id, l, k }) => ({ id, l, k })))
     if (posee !== null && !posee.epuise) return { main: nouvelle, imposees: gardes }
   }
   return null
@@ -643,10 +630,10 @@ export const FINIR_ECART_COUPS = 1
 // déjà les pièces `main` : les suites les plus courtes et celles qui ont un coup de plus ; d'abord le moins de pièces à donner (la main
 // garde ce qu'elle a), puis le moins de coups, puis le moins de pièces de variété (la barre de 6 ne vient que si elle épargne une
 // pièce), puis le plus de points. Vide aux niveaux qui ne cherchent pas à finir le tableau.
-function suitesPourFinir(rangees, dim, main, niveau, ecart = FINIR_ECART_COUPS, echeance = null) {
+function suitesPourFinir(rangees, dim, main, niveau, ecart = FINIR_ECART_COUPS) {
   const coups = finirDuNiveau(niveau)
   if (coups === 0) return []
-  const suites = finir(rangees, dim, { main, niveau, coups, echeance })
+  const suites = finir(rangees, dim, { main, niveau, coups })
   const court = suites.reduce((m, s) => Math.min(m, s.poses.length), Infinity)
   const variete = (s) => s.poses.filter((x) => piece(x.id).niveauMax !== undefined).length
   return suites
@@ -660,17 +647,17 @@ function suitesPourFinir(rangees, dim, main, niveau, ecart = FINIR_ECART_COUPS, 
 // « creux » (une pièce qui épouse un creux). Chaque pièce n'y est qu'une fois (les pièces d'une même suite viennent ensemble, avec leur
 // nombre). `main` : les pièces déjà en main, que la suite n'a pas à redonner ; `nombre` : la taille de la main de grosCoups. Le choix de
 // la pièce suit la grille, jamais le hasard : les mêmes rangées donnent toujours la même liste.
-export function piecesUtiles({ grille, niveau, main = [], nombre = 3, echeance = null }) {
+export function piecesUtiles({ grille, niveau, main = [], nombre = 3 }) {
   const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
   const rangees = versMasques(grille)
   const groupes = []
   // 0. Ce que donnerait la main qui arrive (grosCoups), en tête : le premier changement donne la même main.
-  const gros = grosCoups({ grille, niveau, main, nombre, echeance })
+  const gros = grosCoups({ grille, niveau, main, nombre })
   if (gros) groupes.push(gros.imposees.map((x) => ({ id: x.id, l: x.l, k: x.k, raison: 'gros' })))
   // 1. Finir le tableau.
   if (finirDuNiveau(niveau) > 0) {
     // Seulement les suites les plus courtes : deux blocs ne sont pas une autre manière de finir ce que le domino finit.
-    for (const s of suitesPourFinir(rangees, dim, main, niveau, 0, echeance)) {
+    for (const s of suitesPourFinir(rangees, dim, main, niveau, 0)) {
       if (s.neuves.length === 0) continue
       const reste = s.poses.slice()
       groupes.push(s.neuves.map((id) => {
@@ -711,25 +698,25 @@ export function piecesUtiles({ grille, niveau, main = [], nombre = 3, echeance =
 // qu'elle laisse). Une fois la liste parcourue (moins de `nombre` pièces trouvées), elle reprend au début, sans les pièces de `exclus`.
 // Rend { ids, poses, recommence } : les identifiants (au plus `nombre`, moins si la grille n'a pas assez de pièces utiles), leurs places,
 // et vrai si la liste a été reprise.
-export function choisirUtiles({ grille, niveau, nombre, nMain, exclus = [], deja = [], echeance = null }) {
+export function choisirUtiles({ grille, niveau, nombre, nMain, exclus = [], deja = [] }) {
   const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
   const rangees = versMasques(grille)
-  const liste = piecesUtiles({ grille, niveau, nombre: Math.max(nMain, 1), echeance })
+  const liste = piecesUtiles({ grille, niveau, nombre: Math.max(nMain, 1) })
   const ids = []
   const poses = []
   const sePose = (candidates) => {
     const main = candidates.slice(0, nMain)
     const apercu = candidates.slice(nMain)
-    const m = placerMain(rangees, main.map((x) => x.id), dim, () => 0, main.map(({ id, l, k }) => ({ id, l, k })), BUDGET_UTILES, echeance)
+    const m = placerMain(rangees, main.map((x) => x.id), dim, () => 0, main.map(({ id, l, k }) => ({ id, l, k })), BUDGET_UTILES)
     if (m === null || m.epuise) return false
     if (apercu.length === 0) return true
-    const a = placerMain(m.arrivee, apercu.map((x) => x.id), dim, () => 0, [], BUDGET_UTILES, echeance)
+    const a = placerMain(m.arrivee, apercu.map((x) => x.id), dim, () => 0, [], BUDGET_UTILES)
     return a !== null && !a.epuise
   }
   const passe = (ecartes) => {
     let essais = 0
     for (const x of liste) {
-      if (ids.length >= nombre || essais >= UTILES_ESSAIS_MAX || echeance?.()) return
+      if (ids.length >= nombre || essais >= UTILES_ESSAIS_MAX) return
       if (ecartes.has(x.id) || poses.includes(x)) continue
       essais++
       if (!sePose([...poses, x])) continue
@@ -811,12 +798,11 @@ function peutEffacer(rangees, id, dim, manque) {
 //   fixes     les pièces déjà en main, qu'il faut placer d'abord (aucune : un scénario neuf depuis la grille)
 //   apres     celles déjà tirées pour l'aperçu, à placer ensuite
 //   conseils  leurs places dans le scénario d'avant
-//   echeance  l'échéance de la recherche des places de la main (creerEcheance), vide sans limite : passée, la recherche est épuisée (null)
 //   effort    de 0 à 1 : la part de la recherche (RECHERCHES) qu'on fait ; moins que 1 pour répondre vite (la partie sur
 //             un appareil lent), le scénario reste valable, seul le piège est moins soigné
 //   rend null si la recherche est épuisée ou le scénario introuvable (le tirage d'avant prend le relais) ;
 //         { impossible: true } si les pièces fixes ne se placent nulle part, en entier
-export function planifier({ grille, niveau, fixes = [], apres = [], conseils = [], aleatoire, besoin = 3, nombre = 3, effort = 1, echeance = null }) {
+export function planifier({ grille, niveau, fixes = [], apres = [], conseils = [], aleatoire, besoin = 3, nombre = 3, effort = 1 }) {
   const dim = { hauteur: grille.length, largeur: grille[0].length, plein: (1 << grille[0].length) - 1 }
   const rangees = versMasques(grille)
   const [pavagesMax, ordresMax] = rechercheDuNiveau(niveau)
@@ -830,7 +816,7 @@ export function planifier({ grille, niveau, fixes = [], apres = [], conseils = [
     const placements = effort >= 1 ? PLACEMENTS : 1
     for (let t = 0; t < placements; t++) {
       const budget = t === 0 ? BUDGET_PLACEMENT : BUDGET_AUTRES_PLACEMENTS
-      let r = fixes.length === 0 ? { poses: [], arrivee: rangees } : placerMain(rangees, fixes, dim, aleatoire, t === 0 ? conseils : [], budget, echeance)
+      let r = fixes.length === 0 ? { poses: [], arrivee: rangees } : placerMain(rangees, fixes, dim, aleatoire, t === 0 ? conseils : [], budget)
       if (t === 0) {
         if (r === null) return { impossible: true }
         if (r.epuise) return null
@@ -838,7 +824,7 @@ export function planifier({ grille, niveau, fixes = [], apres = [], conseils = [
       if (!r || r.epuise) continue
       // L'aperçu se place sur la grille qu'a laissée la main.
       if (apres.length > 0) {
-        const suite = placerMain(r.arrivee, apres, dim, aleatoire, t === 0 ? conseils : [], budget, echeance)
+        const suite = placerMain(r.arrivee, apres, dim, aleatoire, t === 0 ? conseils : [], budget)
         if (suite === null && t === 0) return { impossible: true }
         if (!suite || suite.epuise) continue
         r = { poses: r.poses.concat(suite.poses), arrivee: suite.arrivee }
