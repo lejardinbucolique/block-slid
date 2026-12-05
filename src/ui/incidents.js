@@ -101,9 +101,15 @@ export function calculer(nom, calcul, maintenant = () => new Date(), horloge = h
   }
 }
 
+// L'heure locale (hh:mm:ss) d'un instant ISO, comme le reste du journal : l'ISO est en UTC, et la lire telle quelle décalait l'heure (BS90).
+export function heureLocale(iso) {
+  const date = typeof iso === 'string' ? new Date(iso) : null
+  if (!date || Number.isNaN(date.getTime())) return '?'
+  return [date.getHours(), date.getMinutes(), date.getSeconds()].map((n) => String(n).padStart(2, '0')).join(':')
+}
+
 // Le dernier geste et le dernier calcul d'une page morte, en une phrase (vide si rien n'a été noté).
-export function resumeFaits(vie) {
-  const heure = (iso) => (typeof iso === 'string' && iso.length >= 19 ? iso.slice(11, 19) : '?')
+export function resumeFaits(vie, heure = heureLocale) {
   const morceaux = []
   if (vie?.geste?.texte) morceaux.push(`dernier geste « ${vie.geste.texte} » à ${heure(vie.geste.heure)}`)
   const c = vie?.calcul
@@ -225,15 +231,20 @@ export function detailIncidents(liste, formater = (iso) => new Date(iso).toLocal
 // Ce que vit l'affichage de la page (BS89), relevé sans rien déduire, une ligne par événement :
 //   - « trou d'affichage » : tant que la page est visible, deux images (requestAnimationFrame) séparées de plus de TROU_AFFICHAGE_MS, avec
 //     la durée, l'écart de l'horloge murale sur performance.now() (un gel complet de la page les fait diverger), la mémoire JS, le nombre
-//     d'animations en cours, le dernier geste et le dernier calcul ;
+//     d'animations en cours, le dernier geste et le dernier calcul, et le plus long écart entre deux tics d'un minuteur de 100 ms (BS90) :
+//     un minuteur qui tarde autant que les images, c'est la page entière qui ne tourne pas ; un minuteur à l'heure, c'est l'affichage seul
+//     (composition, GPU) qui cale ;
 //   - « longue tâche » : une tâche du fil principal de plus de LONGUE_TACHE_MS (PerformanceObserver longtask, si le navigateur le permet) ;
 //   - « gel », « reprise » (Page Lifecycle, la reprise avec la durée du gel), « retour du cache » (pageshow persisted), « visibilité ».
 export const TROU_AFFICHAGE_MS = 500
 export const LONGUE_TACHE_MS = 200
-export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () => new Date(), horloge = horlogeMs, image = (f) => fenetre.requestAnimationFrame(f), Observateur = fenetre.PerformanceObserver, memoire = () => fenetre.performance?.memory?.usedJSHeapSize }) {
+export const TIC_MS = 100
+export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () => new Date(), horloge = horlogeMs, image = (f) => fenetre.requestAnimationFrame(f), Observateur = fenetre.PerformanceObserver, memoire = () => fenetre.performance?.memory?.usedJSHeapSize, minuteur = (f) => fenetre.setInterval(f, TIC_MS) }) {
   const noter = (type, detail) => noterIncident(stockage, type, detail, maintenant)
   const visible = () => doc.visibilityState === 'visible'
   let derniere = null // { t, mur } : la dernière image vue, page visible
+  let dernierTic = null // l'heure du dernier tic du minuteur, et le plus long écart entre deux tics depuis la dernière image
+  let ecartTic = 0
   const animations = () => { try { return typeof doc.getAnimations === 'function' ? doc.getAnimations().length : null } catch { return null } }
   const boucle = () => {
     try {
@@ -249,15 +260,24 @@ export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () =>
           if (m != null) morceaux.push(`mémoire JS ${m} Mo`)
           const a = animations()
           if (a != null) morceaux.push(`${a} animation${a > 1 ? 's' : ''} en cours`)
+          if (dernierTic != null) morceaux.push(`minuteur de ${TIC_MS} ms : plus long écart ${ecartTic} ms`)
           if (resumeFaits(faits)) morceaux.push(resumeFaits(faits))
           noter("trou d'affichage", morceaux.join(', '))
         }
       }
+      ecartTic = 0
       derniere = visible() ? { t, mur } : null
     } catch { /* le journal ne doit rien casser */ }
     try { image(boucle) } catch { /* rien à faire */ }
   }
   try { image(boucle) } catch { /* rien à faire */ }
+  try {
+    minuteur(() => {
+      const t = horloge()
+      if (dernierTic != null && visible()) ecartTic = Math.max(ecartTic, Math.round(t - dernierTic))
+      dernierTic = visible() ? t : null
+    })
+  } catch { /* rien à faire */ }
   try {
     if (Observateur && (Observateur.supportedEntryTypes ?? []).includes('longtask')) {
       new Observateur((liste) => {

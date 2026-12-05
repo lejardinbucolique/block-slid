@@ -16,6 +16,7 @@ import {
   noterGeste,
   calculer,
   resumeFaits,
+  heureLocale,
   oublierFaits,
   CALCUL_LENT_MS,
 } from '../src/ui/incidents.js'
@@ -261,8 +262,8 @@ test('une fin brutale dit le dernier geste et le calcul commencé jamais fini', 
   const { suivi } = demarrer({ stockage, verrous })
   await sansConsole(() => suivi.verifie)
   const [incident] = lireIncidents(stockage)
-  assert.match(incident.detail, /dernier geste « dépôt de la pièce 1 \(t\.0\) en 4,4 » à 14:02:11/)
-  assert.match(incident.detail, /dernier calcul « poser 1 t\.0 en 4,4 » commencé à 14:02:11, jamais fini/)
+  assert.ok(incident.detail.includes(`dernier geste « dépôt de la pièce 1 (t.0) en 4,4 » à ${heureLocale('2026-12-04T14:02:11.123Z')}`))
+  assert.ok(incident.detail.includes(`dernier calcul « poser 1 t.0 en 4,4 » commencé à ${heureLocale('2026-12-04T14:02:11.130Z')}, jamais fini`))
 })
 
 test('le résumé du dernier geste et du dernier calcul : fini avec sa durée, ou vide', () => {
@@ -270,7 +271,7 @@ test('le résumé du dernier geste et du dernier calcul : fini avec sa durée, o
   assert.equal(resumeFaits(undefined), '')
   assert.equal(
     resumeFaits({ calcul: { nom: 'changer', heure: '2026-12-04T14:02:11.130Z', fini: true, duree: 850 } }),
-    'dernier calcul « changer » commencé à 14:02:11, fini en 850 ms',
+    `dernier calcul « changer » commencé à ${heureLocale('2026-12-04T14:02:11.130Z')}, fini en 850 ms`,
   )
 })
 
@@ -295,4 +296,28 @@ test("BS89 : un trou d'affichage, un gel et sa reprise laissent chacun leur lign
   sansConsole(() => images(1, 16))
   assert.equal(lireIncidents(s).length, 3)
   assert.ok(TROU_AFFICHAGE_MS === 500)
+})
+
+test("BS90 : le trou d'affichage dit le plus long écart d'un minuteur, pour séparer la page figée de l'affichage qui cale", async () => {
+  const { surveillerAffichage } = await import('../src/ui/incidents.js')
+  for (const [nom, tics] of [['minuteur à l’heure', 20], ['minuteur figé avec la page', 0]]) {
+    const s = stockageFaux()
+    const doc = { ...ecoutesFaux(), visibilityState: 'visible', getAnimations: () => [] }
+    let t = 0
+    let rappel = null
+    let tic = null
+    sansConsole(() => surveillerAffichage({ fenetre: ecoutesFaux(), doc, stockage: s, horloge: () => t, maintenant: () => new Date(Date.UTC(2026, 11, 5) + t), image: (f) => { rappel = f }, minuteur: (f) => { tic = f }, Observateur: null, memoire: () => 12e6 }))
+    // Une seconde de vie fluide : images toutes les 16 ms, tics toutes les 100 ms.
+    for (let i = 0; i < 70; i++) { t += 16; rappel(); if (i % 6 === 5) tic() }
+    // Le trou : 2 s sans image ; le minuteur tourne pendant (tics à l'heure) ou pas (écart de 2 s au prochain tic).
+    for (let i = 0; i < tics; i++) { t += 100; tic() }
+    if (tics === 0) { t += 2000; tic() }
+    sansConsole(() => rappel())
+    const [trou] = lireIncidents(s)
+    assert.equal(trou.type, "trou d'affichage", nom)
+    assert.match(trou.detail, /minuteur de 100 ms : plus long écart \d+ ms/, nom)
+    const ecart = Number(/plus long écart (\d+) ms/.exec(trou.detail)[1])
+    if (tics > 0) assert.ok(ecart <= 170, `${nom} : ${ecart}`)
+    else assert.ok(ecart >= 2000, `${nom} : ${ecart}`)
+  }
 })
