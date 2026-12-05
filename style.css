@@ -483,12 +483,24 @@ button { font: inherit; color: inherit; }
 
 #version { font-size: .8rem; opacity: .6; text-align: center; min-height: 1em; }
 
-/* Le journal des incidents (BS83) : une ligne discrète sous la version, la liste au toucher. */
-#incidents { font-size: .75rem; opacity: .7; text-align: center; }
+/* Le journal des incidents (BS83) : une ligne discrète sous la version, la liste au toucher. L'estompe ne vaut que pour
+   le résumé et la liste : les boutons doivent rester lisibles (BS87). */
+#incidents { font-size: .75rem; text-align: center; }
 #incidents[hidden] { display: none; }
-#incidents summary { cursor: pointer; }
-#incidents pre { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; margin: .4em 0; }
-#incidents button { font-size: .75rem; }
+#incidents summary { cursor: pointer; opacity: .7; }
+#incidents pre { text-align: left; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 9em; overflow: auto; margin: .4em 0; opacity: .7; }
+#incidents button {
+  min-height: 44px;
+  padding: 0 1rem;
+  font-size: .75rem;
+  font-weight: 700;
+  color: var(--texte);
+  background: var(--case);
+  border: 0;
+  border-radius: 12px;
+  box-shadow: 0 3px 0 rgba(0, 0, 0, .35);
+}
+#incidents button:active:not(:disabled) { transform: translateY(2px); box-shadow: 0 1px 0 rgba(0, 0, 0, .35); }
 
 /* --- Message discret : un nouveau style est débloqué (BS24) --------------------- */
 
