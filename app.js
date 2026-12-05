@@ -7,7 +7,9 @@ import { installerGarde, suivreSession, lireIncidents, viderIncidents, resumeInc
 // navigateur) et les rechargements que la page fait d'elle-même, gardés avec l'heure et lisibles dans les réglages.
 const stockageIncidents = (() => { try { return window.localStorage } catch { return null } })()
 const vide = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
-const incidents = suivreSession({ fenetre: window, doc: document, stockage: stockageIncidents ?? vide, verrous: (() => { try { return navigator.locks ?? null } catch { return null } })() })
+// Ce que dit le navigateur de ce démarrage (BS88), noté brut à chaque lancement.
+const lancement = (() => { try { return { navigation: performance.getEntriesByType("navigation")[0]?.type, jete: document.wasDiscarded } } catch { return {} } })();
+const incidents = suivreSession({ fenetre: window, doc: document, stockage: stockageIncidents ?? vide, lancement, verrous: (() => { try { return navigator.locks ?? null } catch { return null } })() })
 installerGarde({ fenetre: window, stockage: stockageIncidents ?? vide })
 
 // Le résumé des incidents, dans les réglages (le téléphone n'a pas de console) : touché, il montre la liste ; « Vider » l'efface.
@@ -30,7 +32,10 @@ if (incidentsEl && stockageIncidents) {
     setTimeout(() => { copier.textContent = "Copier le journal"; }, 3000);
   });
   afficherIncidents();
+  // La fin brutale de la page d'avant n'est notée qu'après l'interrogation des verrous (BS88) : réafficher alors, et à chaque ouverture des réglages.
+  incidents.verifie.then(afficherIncidents, afficherIncidents);
   document.addEventListener("visibilitychange", afficherIncidents);
+  document.getElementById("reglages-ouvrir")?.addEventListener("click", afficherIncidents);
 }
 
 // Un point d'entrée par jeu, chargé seulement quand le jeu est choisi (BS39).

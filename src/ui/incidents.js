@@ -16,6 +16,7 @@ export const INCIDENTS_MAX = 30
 export const BATTEMENT_MS = 10_000
 const DETAIL_MAX = 600
 export const CALCUL_LENT_MS = 400
+export const FIN_SUSPECTE_MS = 30_000
 
 function lireJson(stockage, cle) {
   try {
@@ -126,16 +127,22 @@ const megaoctets = (octets) => (Number.isFinite(octets) ? Math.round(octets / 1e
 // le stockage de l'onglet se perdait quand le navigateur tuait tout le processus, et la fin brutale n'était jamais vue. Au démarrage, une
 // entrée d'une autre page restée « visible » est une fin brutale si cette page est morte : elle ne tient plus son verrou (Web Locks, que le
 // système libère à la mort du processus), ou, faute de verrous, son dernier battement est trop vieux. Un autre onglet encore vivant n'est
-// donc pas pris pour un plantage. Une page cachée ou fermée efface son entrée : rien à signaler. Toutes les BATTEMENT_MS tant qu'elle est
-// visible, la page remet son entrée à jour. Rend { noter, arreter }.
-export function suivreSession({ fenetre, doc, stockage, maintenant = () => new Date(), minuteur = setInterval, arreter = clearInterval, memoire = () => fenetre.performance?.memory?.usedJSHeapSize, verrous = null, identifiant = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }) {
+// donc pas pris pour un plantage. Une page fermée (pagehide) efface son entrée : rien à signaler. Une page cachée garde son entrée, à l'état
+// « cache » avec l'heure où elle l'est devenue (BS88) : Android cache la page juste avant de la tuer quand elle plante, et une page morte moins
+// de FIN_SUSPECTE_MS après être passée en caché, relancée aussitôt, est notée « fin suspecte » (sauf sur un rechargement, où la page d'avant
+// vient de se cacher sans que son pagehide soit encore lu). Chrome n'écrit le localStorage sur disque qu'après quelques secondes : ce qu'une
+// page écrit juste avant d'être tuée peut se perdre, et une page cachée tuée aussitôt reste alors « visible », donc notée en fin brutale. Toutes les BATTEMENT_MS tant qu'elle est
+// visible, la page remet son entrée à jour. Avec `lancement` ({ navigation, jete }), une ligne « lancement » brute est notée à chaque
+// démarrage, sans rien déduire : type de navigation, page jetée, et ce que la page d'avant a laissé. Rend { noter, verifie }.
+export function suivreSession({ fenetre, doc, stockage, maintenant = () => new Date(), minuteur = setInterval, arreter = clearInterval, memoire = () => fenetre.performance?.memory?.usedJSHeapSize, verrous = null, lancement = null, identifiant = `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}` }) {
   const lireTout = () => { const v = lireJson(stockage, CLE_SESSION); return v && typeof v === 'object' && !Array.isArray(v) ? v : {} }
   const debut = maintenant().toISOString()
   let etat = doc.visibilityState === 'visible' ? 'visible' : 'cache'
+  let cacheDepuis = etat === 'cache' ? debut : null
   const ecrire = () => {
     const tout = lireTout()
     if (etat === 'ferme') delete tout[identifiant]
-    else tout[identifiant] = { debut, battement: maintenant().toISOString(), etat, memoire: megaoctets(memoire()), partie: contexte(), geste: faits.geste, calcul: faits.calcul }
+    else tout[identifiant] = { debut, battement: maintenant().toISOString(), etat, memoire: megaoctets(memoire()), partie: contexte(), geste: faits.geste, calcul: faits.calcul, ...(cacheDepuis ? { cacheDepuis } : {}) }
     ecrireJson(stockage, CLE_SESSION, tout)
   }
   stockageSuivi = stockage
@@ -144,29 +151,39 @@ export function suivreSession({ fenetre, doc, stockage, maintenant = () => new D
   try { verrous?.request?.(`appli.page.${identifiant}`, () => new Promise(() => {}))?.catch?.(() => {}) } catch { /* rien à faire */ }
   const nettoyer = (tenus) => {
     const tout = lireTout()
-    const limite = maintenant().getTime() - 3 * BATTEMENT_MS
+    const instant = maintenant()
+    const limite = instant.getTime() - 3 * BATTEMENT_MS
+    const mortes = []
     for (const [id, vie] of Object.entries(tout)) {
       if (id === identifiant) continue
-      const vivante = tenus ? tenus.has(`appli.page.${id}`) : Date.parse(vie?.battement) > limite
+      const vivante = tenus ? tenus.has(`appli.page.${id}`) : (vie?.etat === 'cache' ? false : Date.parse(vie?.battement) > limite)
       if (vivante) continue
       delete tout[id]
+      mortes.push(vie)
+      const m = vie?.memoire == null ? '' : `, mémoire JS ${vie.memoire} Mo`
+      const suite = `${m}${vie?.partie ? `, ${vie.partie}` : ''}${resumeFaits(vie) ? `, ${resumeFaits(vie)}` : ''}`
       if (vie?.etat === 'visible') {
-        const m = vie.memoire == null ? '' : `, mémoire JS ${vie.memoire} Mo`
-        noterIncident(stockage, 'fin brutale', `dernier battement ${vie.battement ?? '?'}, ouverte depuis ${vie.debut ?? '?'}${m}${vie.partie ? `, ${vie.partie}` : ''}${resumeFaits(vie) ? `, ${resumeFaits(vie)}` : ''}`, maintenant)
+        noterIncident(stockage, 'fin brutale', `dernier battement ${vie.battement ?? '?'}, ouverte depuis ${vie.debut ?? '?'}${suite}`, maintenant)
+      } else if (vie?.etat === 'cache' && lancement?.navigation !== 'reload' && instant.getTime() - Date.parse(vie.cacheDepuis ?? vie.battement) < FIN_SUSPECTE_MS) {
+        noterIncident(stockage, 'fin suspecte', `cachée à ${vie.cacheDepuis ?? vie.battement ?? '?'} puis morte, relancée ${Math.round((instant.getTime() - Date.parse(vie.cacheDepuis ?? vie.battement)) / 1000)} s après, ouverte depuis ${vie.debut ?? '?'}${suite}`, maintenant)
       }
     }
     ecrireJson(stockage, CLE_SESSION, tout)
+    if (lancement) noterIncident(stockage, 'lancement', decrireLancement(lancement, mortes, instant), maintenant)
   }
   const interroger = verrous?.query ? Promise.resolve().then(() => verrous.query()).then((r) => new Set((r?.held ?? []).map((x) => x.name))).catch(() => null) : Promise.resolve(null)
   let id = null
   const regler = () => {
+    const avant = etat
     etat = doc.visibilityState === 'visible' ? 'visible' : 'cache'
-    if (etat === 'cache') etat = 'ferme' // cachée : le navigateur peut la tuer sans que ce soit un plantage
+    if (etat === 'cache' && avant !== 'cache') cacheDepuis = maintenant().toISOString()
+    if (etat === 'visible') cacheDepuis = null
     ecrire()
     if (etat === 'visible' && id === null) id = minuteur(ecrire, BATTEMENT_MS)
     else if (etat !== 'visible' && id !== null) { arreter(id); id = null }
   }
-  doc.addEventListener('visibilitychange', regler)
+  // Chrome envoie le passage en caché après pagehide quand on quitte la page : une page fermée ne se réécrit plus (sauf pageshow, retour du cache).
+  doc.addEventListener('visibilitychange', () => { if (etat !== 'ferme') regler() })
   fenetre.addEventListener('pageshow', regler)
   fenetre.addEventListener('pagehide', () => {
     etat = 'ferme'
@@ -176,6 +193,22 @@ export function suivreSession({ fenetre, doc, stockage, maintenant = () => new D
   regler()
   const verifie = interroger.then(nettoyer)
   return { noter: (type, detail) => noterIncident(stockage, type, detail, maintenant), verifie }
+}
+
+// La ligne « lancement » (BS88) : ce que dit le navigateur de ce démarrage, puis, pour la page d'avant la plus récente qui n'est plus là, son
+// état, son dernier battement, ce qu'elle faisait et l'écart jusqu'à ce démarrage. Rien n'y est déduit.
+export function decrireLancement({ navigation, jete } = {}, mortes = [], instant = new Date()) {
+  const morceaux = [`navigation ${navigation ?? '?'}`]
+  if (jete != null) morceaux.push(`page jetée ${jete ? 'oui' : 'non'}`)
+  const derniere = mortes.slice().sort((a, b) => String(b?.battement).localeCompare(String(a?.battement)))[0]
+  if (!derniere) morceaux.push("aucune page d'avant restée ouverte")
+  else {
+    const ecart = Math.round((instant.getTime() - Date.parse(derniere.battement)) / 1000)
+    morceaux.push(`page d'avant : état ${derniere.etat ?? '?'}${derniere.cacheDepuis ? ` depuis ${derniere.cacheDepuis}` : ''}, dernier battement ${derniere.battement ?? '?'} (${Number.isFinite(ecart) ? ecart : '?'} s avant)`)
+    if (resumeFaits(derniere)) morceaux.push(resumeFaits(derniere))
+    if (derniere.partie) morceaux.push(derniere.partie)
+  }
+  return morceaux.join(', ')
 }
 
 // Le résumé affiché dans les réglages : « 3 incidents notés, le dernier le 04/12/2026 14:02 : fin brutale », ou '' s'il n'y en a pas.

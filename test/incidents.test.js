@@ -77,11 +77,11 @@ test('les erreurs et les promesses non rattrapées sont notées', () => {
   assert.equal(liste[2].detail, 'texte')
 })
 
-function demarrer({ stockage, etat = 'visible', heures = ['2026-12-04T10:00:00Z'], verrous = null, identifiant = 'p' + Math.random() } = {}) {
+function demarrer({ stockage, etat = 'visible', heures = ['2026-12-04T10:00:00Z'], verrous = null, lancement = null, identifiant = 'p' + Math.random() } = {}) {
   const doc = { visibilityState: etat, ...ecoutesFaux() }
   const fenetre = { ...ecoutesFaux(), performance: { memory: { usedJSHeapSize: 42e6 } } }
   const minuteurs = new Map(); let n = 0
-  const suivi = suivreSession({ fenetre, doc, stockage, verrous, identifiant, maintenant: horloge(...heures), minuteur: (f, d) => { minuteurs.set(++n, { f, d }); return n }, arreter: (id) => minuteurs.delete(id) })
+  const suivi = suivreSession({ fenetre, doc, stockage, verrous, lancement, identifiant, maintenant: horloge(...heures), minuteur: (f, d) => { minuteurs.set(++n, { f, d }); return n }, arreter: (id) => minuteurs.delete(id) })
   return { doc, fenetre, minuteurs, suivi, identifiant }
 }
 const pages = (s) => JSON.parse(s.getItem(CLE_SESSION) ?? '{}')
@@ -99,7 +99,8 @@ test('une page qui démarre propre ne signale rien, et bat toutes les 10 s tant 
   assert.deepEqual([...minuteurs.values()].map((m) => m.d), [BATTEMENT_MS])
   doc.visibilityState = 'hidden'; doc.emettre('visibilitychange')
   assert.equal(minuteurs.size, 0)
-  assert.equal(pages(stockage)[identifiant], undefined)
+  assert.equal(pages(stockage)[identifiant].etat, 'cache')
+  assert.equal(pages(stockage)[identifiant].cacheDepuis, '2026-12-04T10:00:00.000Z')
   dire(null)
 })
 
@@ -141,16 +142,36 @@ test('sans verrous, seul un battement trop vieux compte comme une fin brutale', 
   assert.equal(pages(stockage).vieux, undefined)
 })
 
-test('une page fermée ou cachée ne laisse aucune fin brutale', async () => {
-  for (const moment of ['pagehide', 'visibilitychange']) {
+test('une page cachée puis morte aussitôt est une fin suspecte, longtemps après elle ne dit rien (BS88)', async () => {
+  for (const [relance, attendu] of [['2026-12-04T10:00:05Z', ['fin suspecte', 'lancement']], ['2026-12-04T11:00:00Z', ['lancement']]]) {
     const stockage = stockageFaux()
-    const { doc, fenetre } = demarrer({ stockage })
-    if (moment === 'pagehide') fenetre.emettre('pagehide')
-    else { doc.visibilityState = 'hidden'; doc.emettre('visibilitychange') }
-    const { suivi } = demarrer({ stockage, heures: ['2026-12-04T11:00:00Z'] })
-    await suivi.verifie
-    assert.deepEqual(lireIncidents(stockage), [], moment)
+    const { doc } = demarrer({ stockage, identifiant: 'morte' })
+    doc.visibilityState = 'hidden'; doc.emettre('visibilitychange')
+    const verrous = { request: () => new Promise(() => {}), query: async () => ({ held: [] }) }
+    const { suivi } = demarrer({ stockage, verrous, heures: [relance], lancement: { navigation: 'navigate', jete: false } })
+    await sansConsole(() => suivi.verifie)
+    const liste = lireIncidents(stockage)
+    assert.deepEqual(liste.map((x) => x.type), attendu, relance)
+    assert.match(liste.at(-1).detail, /navigation navigate, page jetée non, page d'avant : état cache/)
   }
+})
+
+test('la ligne lancement dit quand aucune page ne reste', async () => {
+  const stockage = stockageFaux()
+  const { suivi } = demarrer({ stockage, lancement: { navigation: 'reload' } })
+  await sansConsole(() => suivi.verifie)
+  assert.deepEqual(lireIncidents(stockage).map((x) => x.detail), ["navigation reload, aucune page d'avant restée ouverte"])
+})
+
+test('une page fermée ne laisse aucune fin, même cachée après pagehide comme le fait Chrome (BS88)', async () => {
+  const stockage = stockageFaux()
+  const { doc, fenetre, identifiant } = demarrer({ stockage })
+  fenetre.emettre('pagehide')
+  doc.visibilityState = 'hidden'; doc.emettre('visibilitychange')
+  assert.equal(pages(stockage)[identifiant], undefined)
+  const { suivi } = demarrer({ stockage, heures: ['2026-12-04T10:00:03Z'] })
+  await suivi.verifie
+  assert.deepEqual(lireIncidents(stockage), [])
 })
 
 test('un retour au premier plan (pageshow) reprend les battements', () => {
