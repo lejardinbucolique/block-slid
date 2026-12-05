@@ -1,7 +1,7 @@
 import { JEUX, JEU_PAR_DEFAUT, jeuxDisponibles, choixDeJeuVisible } from './src/jeux.js'
 import { jeuChoisi, retenirJeu } from './src/ui/stockage.js'
 import { suivreGestes, animationEnCours, rechargerApresGeste, verifierRegulierement } from './src/ui/mise-a-jour.js'
-import { installerGarde, suivreSession, lireIncidents, viderIncidents, resumeIncidents, detailIncidents } from './src/ui/incidents.js'
+import { installerGarde, suivreSession, surveillerAffichage, lireIncidents, viderIncidents, resumeIncidents, detailIncidents } from './src/ui/incidents.js'
 
 // Le journal des incidents (BS83) : les erreurs que personne n'a rattrapées, les fins brutales de la page d'avant (onglet tué par le
 // navigateur) et les rechargements que la page fait d'elle-même, gardés avec l'heure et lisibles dans les réglages.
@@ -11,6 +11,7 @@ const vide = { getItem: () => null, setItem: () => {}, removeItem: () => {} }
 const lancement = (() => { try { return { navigation: performance.getEntriesByType("navigation")[0]?.type, jete: document.wasDiscarded } } catch { return {} } })();
 const incidents = suivreSession({ fenetre: window, doc: document, stockage: stockageIncidents ?? vide, lancement, verrous: (() => { try { return navigator.locks ?? null } catch { return null } })() })
 installerGarde({ fenetre: window, stockage: stockageIncidents ?? vide })
+surveillerAffichage({ fenetre: window, doc: document, stockage: stockageIncidents ?? vide })
 
 // Le résumé des incidents, dans les réglages (le téléphone n'a pas de console) : touché, il montre la liste ; « Vider » l'efface.
 const incidentsEl = document.getElementById("incidents");

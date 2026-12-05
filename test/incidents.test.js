@@ -273,3 +273,26 @@ test('le résumé du dernier geste et du dernier calcul : fini avec sa durée, o
     'dernier calcul « changer » commencé à 14:02:11, fini en 850 ms',
   )
 })
+
+test("BS89 : un trou d'affichage, un gel et sa reprise laissent chacun leur ligne ; un jeu fluide n'en laisse aucune", async () => {
+  const { surveillerAffichage, TROU_AFFICHAGE_MS } = await import('../src/ui/incidents.js')
+  const s = stockageFaux()
+  const doc = { ...ecoutesFaux(), visibilityState: 'visible', getAnimations: () => [1, 2] }
+  const fenetre = ecoutesFaux()
+  let t = 0
+  let rappel = null
+  sansConsole(() => surveillerAffichage({ fenetre, doc, stockage: s, horloge: () => t, maintenant: () => new Date(Date.UTC(2026, 11, 5) + t), image: (f) => { rappel = f }, Observateur: null, memoire: () => 12e6 }))
+  const images = (n, pas) => { for (let i = 0; i < n; i++) { t += pas; rappel() } }
+  sansConsole(() => images(100, 16))
+  assert.equal(lireIncidents(s).length, 0)
+  sansConsole(() => images(1, 2000))
+  const [trou] = lireIncidents(s)
+  assert.equal(trou.type, "trou d'affichage")
+  assert.match(trou.detail, /2000 ms sans image, mémoire JS 12 Mo, 2 animations en cours/)
+  sansConsole(() => { doc.emettre('freeze'); t += 5000; doc.emettre('resume') })
+  assert.deepEqual(lireIncidents(s).slice(1).map((x) => x.type), ['gel', 'reprise'])
+  assert.match(lireIncidents(s)[2].detail, /gelée 5 s/)
+  sansConsole(() => images(1, 16))
+  assert.equal(lireIncidents(s).length, 3)
+  assert.ok(TROU_AFFICHAGE_MS === 500)
+})

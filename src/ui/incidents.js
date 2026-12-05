@@ -221,3 +221,59 @@ export function resumeIncidents(liste, formater = (iso) => new Date(iso).toLocal
 export function detailIncidents(liste, formater = (iso) => new Date(iso).toLocaleString('fr-FR', { dateStyle: 'short', timeStyle: 'medium' })) {
   return liste.slice().reverse().map((x) => `${formater(x.heure)} ${x.type} : ${x.detail}`).join('\n')
 }
+
+// Ce que vit l'affichage de la page (BS89), relevé sans rien déduire, une ligne par événement :
+//   - « trou d'affichage » : tant que la page est visible, deux images (requestAnimationFrame) séparées de plus de TROU_AFFICHAGE_MS, avec
+//     la durée, l'écart de l'horloge murale sur performance.now() (un gel complet de la page les fait diverger), la mémoire JS, le nombre
+//     d'animations en cours, le dernier geste et le dernier calcul ;
+//   - « longue tâche » : une tâche du fil principal de plus de LONGUE_TACHE_MS (PerformanceObserver longtask, si le navigateur le permet) ;
+//   - « gel », « reprise » (Page Lifecycle, la reprise avec la durée du gel), « retour du cache » (pageshow persisted), « visibilité ».
+export const TROU_AFFICHAGE_MS = 500
+export const LONGUE_TACHE_MS = 200
+export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () => new Date(), horloge = horlogeMs, image = (f) => fenetre.requestAnimationFrame(f), Observateur = fenetre.PerformanceObserver, memoire = () => fenetre.performance?.memory?.usedJSHeapSize }) {
+  const noter = (type, detail) => noterIncident(stockage, type, detail, maintenant)
+  const visible = () => doc.visibilityState === 'visible'
+  let derniere = null // { t, mur } : la dernière image vue, page visible
+  const animations = () => { try { return typeof doc.getAnimations === 'function' ? doc.getAnimations().length : null } catch { return null } }
+  const boucle = () => {
+    try {
+      const t = horloge()
+      const mur = maintenant().getTime()
+      if (derniere && visible()) {
+        const duree = Math.round(t - derniere.t)
+        if (duree > TROU_AFFICHAGE_MS) {
+          const morceaux = [`${duree} ms sans image`]
+          const ecart = Math.round(mur - derniere.mur - (t - derniere.t))
+          if (Math.abs(ecart) > TROU_AFFICHAGE_MS) morceaux.push(`horloge murale ${ecart > 0 ? '+' : ''}${ecart} ms`)
+          const m = megaoctets(memoire())
+          if (m != null) morceaux.push(`mémoire JS ${m} Mo`)
+          const a = animations()
+          if (a != null) morceaux.push(`${a} animation${a > 1 ? 's' : ''} en cours`)
+          if (resumeFaits(faits)) morceaux.push(resumeFaits(faits))
+          noter("trou d'affichage", morceaux.join(', '))
+        }
+      }
+      derniere = visible() ? { t, mur } : null
+    } catch { /* le journal ne doit rien casser */ }
+    try { image(boucle) } catch { /* rien à faire */ }
+  }
+  try { image(boucle) } catch { /* rien à faire */ }
+  try {
+    if (Observateur && (Observateur.supportedEntryTypes ?? []).includes('longtask')) {
+      new Observateur((liste) => {
+        for (const e of liste.getEntries()) if (e.duration > LONGUE_TACHE_MS) noter('longue tâche', `${Math.round(e.duration)} ms${resumeFaits(faits) ? `, ${resumeFaits(faits)}` : ''}`)
+      }).observe({ type: 'longtask' })
+    }
+  } catch { /* rien à faire */ }
+  let gel = null // { t, mur } au gel
+  doc.addEventListener('freeze', () => { gel = { t: horloge(), mur: maintenant().getTime() }; derniere = null; noter('gel', 'page figée par le navigateur') })
+  doc.addEventListener('resume', () => {
+    let detail = 'page reprise'
+    if (gel) detail += `, gelée ${Math.round((maintenant().getTime() - gel.mur) / 1000)} s (horloge de la page : ${Math.round((horloge() - gel.t) / 1000)} s)`
+    gel = null
+    derniere = null
+    noter('reprise', detail)
+  })
+  fenetre.addEventListener('pageshow', (e) => { if (e?.persisted) { derniere = null; noter('retour du cache', 'page rendue depuis le cache de navigation') } })
+  doc.addEventListener('visibilitychange', () => { derniere = null; noter('visibilité', visible() ? 'visible' : 'cachée') })
+}
