@@ -67,3 +67,31 @@ Mesures du 06/12/2026, même banc que ci-dessus (`pose-rendu-pose.mjs`, Chrome h
 
 - Pour les trois styles dessinés en inset de 1,5 px (Métal, Papier, Verre), le décalage existe à toutes les densités, y compris 1 et 3 : ce n'est donc pas la fraction de la position de la grille. À densité 2, le meilleur recalage du canvas sur le DOM est de 1 pixel à gauche et 1 pixel plus bas, seulement là où il y a des blocs ; les cases libres sont identiques. Le DOM peint le dessin du Métal à (112, 630) alors que sa boîte de mise en page est à (111, 630,94) (`getBoundingClientRect`) : c'est le DOM qui s'écarte de sa propre mise en page, le canvas la suit. Les ombres adoucies y sont aussi échantillonnées autrement (le trait sombre d'un pixel du canvas devient deux pixels moins foncés dans le DOM). Je n'ai pas trouvé de règle de Chrome qui l'explique, donc pas de correction : un décalage ajusté à la main pour la densité 2 serait faux ailleurs.
 - **À 2,625** (le Pixel et plusieurs téléphones), même le Béton, au pixel près partout ailleurs, diffère sur les rangées du bas (écart moyen de 4 à 5 sur 255, contre 1 à 1,6 en haut ; aucun recalage d'ensemble ne le corrige) : les arrondis de la position de chaque case ne tombent pas comme ceux du navigateur. C'est le socle de BS94 (`caseDansCanvas`), pas les effets ; à reprendre séparément, avec la densité 2,625.
+
+# BS96 : les effacements de la Laine, du Bois, du Bonbon et du Papier dans la grille dessinée
+
+Mesures du 06/12/2026, même banc que ci-dessus (`pose-rendu-pose.mjs`, Chrome headless CPU, 412x800 densité 2, CPU ralenti x6, niveau 1), **5 essais** : plus longue image / médiane en ms, Laine · Bois · Bonbon · Papier. Une image normale dure 17 ms, le bruit d'une mesure est d'environ ± 50 ms.
+
+| Version | pose simple | 1 ligne | 4 lignes |
+| --- | --- | --- | --- |
+| DOM (case d'essai éteinte, v83) | 67/50 · 83/33 · 50/33 · 33/33 | 150/133 · 167/150 · 117/100 · 100/83 | 317/267 · 300/283 · 383/333 · 350/317 |
+| Grille dessinée, effet générique (v83) | 83/50 · 50/50 · 50/50 · 50/33 | 67/50 · 83/50 · 67/50 · 83/83 | 117/100 · 133/117 · 150/100 · 117/100 |
+| **Grille dessinée, CSS seul** (v84, sans les ajouts, avec la rotation des copeaux) | 67/50 · 83/33 · 50/50 · 67/33 | 67/67 · 100/83 · 67/67 · 133/50 | 117/100 · 300/250 · 183/150 · 117/117 |
+| **Grille dessinée, enrichie** (v84) | 50/50 · 50/33 · 50/50 · 33/33 | 83/67 · 167/67 · 100/83 · 67/67 | 133/100 · 167/150 · 167/150 · 117/100 |
+
+- Les ajouts (brins de laine, échardes du bois, gouttelettes du bonbon, bouts de papier) ne coûtent rien de mesurable : les lignes « CSS seul » et « enrichie » se recouvrent à ± 50 ms près, et à 4 lignes l'enrichie est au niveau de l'effet générique pour la Laine et le Papier (100 de médiane).
+- Le Bois a coûté : refaire la rotation de ses copeaux (10 à 28°) dans le canvas le met à 250 de médiane à 4 lignes, presque le DOM (283). Essais à 4 lignes (médiane) : avec la rotation 250, sans lissage des copeaux 200, un seul des deux copeaux 167, **sans rotation 133**. La volée de copeaux ne fait donc que se déplacer (`ROTATION_COPEAUX = 0` dans `effet-bois.js`, 1 la rend telle que le CSS) : 150 de médiane, contre 283 au DOM. Les échardes tournantes en plus compensent un peu cette rotation perdue.
+- Le Bonbon reste à 150 de médiane à 4 lignes (générique 100, DOM 333) : retirer les gouttes ou l'anneau ne change rien d'un essai à l'autre, le coût est dans la bulle qui grossit jusqu'à 1,4 × 1,5 fois (un grand sprite redimensionné, copié quarante fois par image).
+- Les captures côte à côte (le CSS à gauche ou au-dessus, le canvas à l'autre place, aux mêmes instants) : `captures/bs96-laine-ligne.png`, `-colonne.png`, et de même pour `bois`, `bonbon`, `papier`. Celles de l'allumage prises en CSS ne sont pas fiables (déjà noté en BS94) : le canvas y suit la formule du CSS, vérifiée par les tests.
+
+## Ce que le canvas fait comme le CSS, et autrement
+
+- Laine : le fil (photographié, `fil`, `filV`) se faufile de bloc en bloc, puis la bande se resserre sur lui et retombe en pivotant. **Le CSS annonce un rétrécissement par crans (`steps(5, end)`) que le navigateur n'applique pas** : la clé 0 % qui le porte ne déclare aucune propriété, et Chrome la joue en continu (mesuré, écart exact avec les crans). Le canvas fait comme l'écran (`CRANS = 0` dans `effet-laine.js` ; 5 donne les cinq crans voulus).
+- Bois : fente (même sprite que la fissure du Marbre et du Béton) qui avance de bloc en bloc, planche qui tressaille puis s'ouvre en s'aplatissant, deux volées de copeaux (`copeauxA` par-dessus la planche, `copeauxB` dessous, comme les deux pseudo-éléments).
+- Bonbon : la bulle gonfle (délai de case en case), l'anneau clair (sans délai, il suit le gonflement) ; à l'effacement la bulle s'ouvre en 55 % de la durée et les gouttes giclent sous elle.
+- Papier : la feuille se rabat en accordéon (sans la perspective du CSS, qu'un canvas 2D n'a pas : elle se rétrécit du cosinus de l'angle), puis se froisse en boule (le coin s'arrondit par une découpe arrondie, comme le `border-radius`) qui monte en tournant. Les transformations que le navigateur interpole par matrices (Laine : de l'échelle à la chute pivotée ; Papier : toute l'envolée) passent par des matrices 2D (`effets-commun.js`), **comparées aux matrices calculées par Chrome pour les vraies animations** : écart de 0,02 px au plus (papier-envol et laine-efface), opacités identiques.
+- En plus du CSS : cinq brins de laine qui se détachent, sept échardes du bois, six gouttelettes du bonbon, cinq bouts de papier, chacun d'un seul tracé (`BRINS_EN_PLUS`, `ECHARDES_EN_PLUS`, `GOUTTES_EN_PLUS`, `BOUTS_EN_PLUS`, mis à 0 pour retrouver le CSS).
+
+## Le décalage d'un pixel du Papier au repos (relevé de BS94), non repris
+
+BS95 l'a documenté sans le résoudre (voir plus haut : il existe à toutes les densités pour Métal, Papier et Verre, le DOM s'écarte de sa propre mise en page, le canvas la suit). Je n'ai rien changé pour le Papier : pas de correction à la main.

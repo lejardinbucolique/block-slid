@@ -7,10 +7,14 @@ import { fileURLToPath } from 'node:url'
 import { join, dirname } from 'node:path'
 import { caseVersPixel, pixelVersCase, pasDensite, gabaritPlanche, placeCanvas, caseDansCanvas, margeSprite, margeDebord } from '../src/pose/canvas-geo.js'
 import { effetDuStyle, EFFETS, generique } from '../src/pose/effets.js'
-import { bezier, cles, EASE_IN_OUT, hasard } from '../src/pose/effets-commun.js'
+import { bezier, cles, EASE_IN_OUT, hasard, decomposer, melanger, composer, echelle, rotation, translation, biais, IDENTITE } from '../src/pose/effets-commun.js'
 import { regleUtile, MORCEAUX, MORCEAUX_SANS_COULEUR } from '../src/pose/sprites.js'
 import { metal, ETINCELLES_EN_PLUS } from '../src/pose/effet-metal.js'
 import { beton, GRAINS_EN_PLUS } from '../src/pose/effet-beton.js'
+import { laine, bande, CRANS } from '../src/pose/effet-laine.js'
+import { bois, ECHARDES_EN_PLUS } from '../src/pose/effet-bois.js'
+import { bonbon, GOUTTES_EN_PLUS } from '../src/pose/effet-bonbon.js'
+import { papier, BOUTS_EN_PLUS } from '../src/pose/effet-papier.js'
 import { stylesDuJeu } from '../src/ui/styles.js'
 import { JEU_BLOCK_POSE } from '../src/jeux.js'
 
@@ -147,12 +151,12 @@ test('planche : seules les règles de la grille et du style photographié y entr
 
 // --- Effets ------------------------------------------------------------------------------------
 
-test('effets : le Marbre a le sien, chaque autre style de block-pose l\'effet générique', () => {
+test('effets : sept styles ont le leur, chaque autre style de block-pose l\'effet générique', () => {
   const styles = stylesDuJeu(JEU_BLOCK_POSE).map((s) => s.id)
   assert.equal(styles.length, 11)
   for (const s of styles) {
     const e = effetDuStyle(s)
-    assert.equal(e, ['marbre', 'metal', 'beton'].includes(s) ? EFFETS[s] : generique, s)
+    assert.equal(e, ['marbre', 'metal', 'beton', 'laine', 'bois', 'bonbon', 'papier'].includes(s) ? EFFETS[s] : generique, s)
     assert.equal(typeof e.allume, 'function')
     assert.equal(typeof e.efface, 'function')
     for (const m of e.morceaux) assert.ok(MORCEAUX.includes(m), `${s} : morceau inconnu ${m}`)
@@ -189,7 +193,7 @@ function caseEffet(effet, t, duree, extra = {}) {
 }
 
 test('effets : chaque effet dessine pendant sa durée, puis s\'arrête ; l\'alpha est rendu tel qu\'il était', () => {
-  for (const effet of [generique, EFFETS.marbre, metal, beton]) {
+  for (const effet of [generique, EFFETS.marbre, metal, beton, laine, bois, bonbon, papier]) {
     for (const genre of ['allume', 'efface']) {
       for (const vertical of [false, true]) {
         const duree = genre === 'allume' ? 320 : 260
@@ -281,6 +285,103 @@ test('Béton : la fissure vient en trois pas après le délai de sa case, la dal
   assert.deepEqual(caseEffet(beton, 100, 260).appels, caseEffet(beton, 100, 260).appels)
   assert.equal(caseEffet(beton, 100, 260).ctx.globalAlpha, 1)
   assert.equal(caseEffet(beton, 300, 260).encore, false)
+})
+
+test('Laine : le fil attend le délai de sa case, la bande se défait par cinq crans puis tombe en pivotant', () => {
+  const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
+  // case 8 : délai du fil 8/10 × 450 × .4 = 144 ms ; en colonne le fil vertical
+  assert.equal(nom(caseEffet(laine, 100, 450, { genre: 'allume', position: 8 }), 'fil:#c33'), 0)
+  assert.equal(nom(caseEffet(laine, 200, 450, { genre: 'allume', position: 8 }), 'fil:#c33'), 1)
+  assert.equal(nom(caseEffet(laine, 200, 450, { genre: 'allume', position: 8, vertical: true }), 'filV:#c33'), 1)
+  // le rétrécissement : continu comme le navigateur le joue (CRANS = 0), ou en cinq crans (steps(5, end)) comme le CSS l'annonce
+  const valeurs = (crans) => new Set([...Array(90)].map((_, i) => bande((i / 90) * 0.7, 70, false, crans).m[0].toFixed(4)))
+  assert.equal(CRANS, 0)
+  assert.ok(valeurs(0).size > 50, 'continu')
+  assert.equal(valeurs(5).size, 5, 'cinq crans')
+  assert.deepEqual(bande(0.7, 70, false).m.slice(0, 4), [0.14, 0, 0, 0.6], 'à 70 % : 14 % de large, 60 % de haut')
+  assert.deepEqual(bande(0.7, 70, true).m.slice(0, 4), [0.6, 0, 0, 0.14], 'colonne, l autre sens')
+  assert.equal(bande(-0.1, 70, false).m, null, 'avant son délai')
+  // après 70 %, la bande pivote ; le fil tendu accompagne la bande
+  const apres = caseEffet(laine, 330, 600, { position: 0 })
+  assert.ok(apres.appels.some(([k]) => k === 'transform'))
+  assert.equal(nom(apres, 'fil:#c33'), 1)
+  assert.equal(nom(apres, 'bloc:#c33'), 1)
+  assert.equal(caseEffet(laine, 700, 600, { position: 0 }).encore, false)
+  assert.deepEqual(caseEffet(laine, 150, 600).appels, caseEffet(laine, 150, 600).appels)
+  assert.equal(caseEffet(laine, 150, 600).ctx.globalAlpha, 1)
+})
+
+test('Bois : la fente attend le délai de sa case, les copeaux passent sous et sur la planche, les échardes d\'un seul tracé', () => {
+  const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
+  // case 8 : délai 8/10 × 320 × .4 = 102 ms
+  assert.equal(nom(caseEffet(bois, 100, 320, { genre: 'allume', position: 8 }), 'fissure'), 0)
+  assert.equal(nom(caseEffet(bois, 150, 320, { genre: 'allume', position: 8 }), 'fissure'), 1)
+  assert.equal(nom(caseEffet(bois, 150, 320, { genre: 'allume', position: 8, vertical: true }), 'fissureV'), 1)
+  // l'ordre des tracés à l'effacement : copeaux B (sous), planche, copeaux A (sur)
+  const ordre = caseEffet(bois, 100, 260).appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
+  assert.deepEqual(ordre, ['copeauxB:#c33', 'bloc:#c33', 'copeauxA:#c33'])
+  // au tout début les copeaux sont transparents : seule la planche se dessine
+  assert.ok(!caseEffet(bois, 0, 260).appels.some(([k, x]) => k === 'sprite' && x.startsWith('copeaux')))
+  const hauteurs = [20, 80, 150, 220].map((t) => caseEffet(bois, t, 260).appels.filter(([k]) => k === 'scale').map(([, , y]) => y).find((y) => y !== undefined && y !== 1))
+  for (let i = 1; i < hauteurs.length; i++) assert.ok(hauteurs[i] < hauteurs[i - 1], `planche de plus en plus plate : ${hauteurs}`)
+  assert.equal(caseEffet(bois, 100, 260).appels.filter(([k]) => k === 'lineTo').length, ECHARDES_EN_PLUS)
+  assert.equal(caseEffet(bois, 100, 260).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(bois, 300, 260).encore, false)
+})
+
+test('Bonbon : l\'anneau naît sans délai pendant que la bulle gonfle avec le sien, les gouttes giclent sous la bulle qui s\'efface en 55 % du temps', () => {
+  const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
+  // case 8 : la bulle gonfle après 8/10 × 320 × .3 = 77 ms, l'anneau tout de suite
+  assert.equal(nom(caseEffet(bonbon, 20, 320, { genre: 'allume', position: 8 }), 'anneau:#c33'), 1)
+  assert.equal(nom(caseEffet(bonbon, 400, 320, { genre: 'allume', position: 8 }), 'anneau:#c33'), 0)
+  // à l'effacement : gouttes puis bulle ; la bulle a disparu à 55 %, les gouttes continuent
+  const ordre = caseEffet(bonbon, 80, 260).appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
+  assert.deepEqual(ordre, ['gouttes:#c33', 'bloc:#c33'])
+  const tard = caseEffet(bonbon, 200, 260)
+  assert.equal(nom(tard, 'bloc:#c33'), 0)
+  assert.equal(nom(tard, 'gouttes:#c33'), 1)
+  assert.equal(caseEffet(bonbon, 80, 260).appels.filter(([k]) => k === 'arc').length, GOUTTES_EN_PLUS)
+  assert.equal(caseEffet(bonbon, 80, 260).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(bonbon, 300, 260).encore, false)
+})
+
+test('Papier : la feuille se rabat après le délai de sa case, se froisse en boule arrondie qui s\'envole, les bouts d\'un seul tracé', () => {
+  // la feuille se rétrécit en largeur pendant l'allumage d'une ligne, en hauteur pour une colonne
+  const matrices = (r) => r.appels.filter(([k]) => k === 'transform')
+  const ligne = matrices(caseEffet(papier, 130, 320, { genre: 'allume', position: 0 }))[0]
+  assert.ok(ligne[1] < 1 && ligne[4] === 1, `ligne ${ligne}`)
+  const colonne = matrices(caseEffet(papier, 130, 320, { genre: 'allume', position: 0, vertical: true }))[0]
+  assert.ok(colonne[4] < 1 && colonne[1] === 1, `colonne ${colonne}`)
+  // case 8 : délai 8/10 × 320 × .35 = 90 ms : avant, la feuille est entière
+  const entiere = matrices(caseEffet(papier, 60, 320, { genre: 'allume', position: 8 }))[0]
+  assert.deepEqual(entiere.slice(1, 7), [1, 0, 0, 1, 0, 0])
+  // à l'effacement : la boule monte (le décalage vertical devient négatif), et se découpe arrondie
+  const ty = (t) => matrices(caseEffet(papier, t, 260, { position: 0 }))[0][6]
+  assert.ok(ty(240) < ty(120) && ty(120) < ty(10), `monte : ${ty(10)} ${ty(120)} ${ty(240)}`)
+  const clip = (t) => caseEffet(papier, t, 260, { position: 0 }).appels.some(([k]) => k === 'clip')
+  assert.equal(clip(10), false, 'feuille encore carrée')
+  assert.equal(clip(120), true, 'boule découpée arrondie')
+  assert.equal(caseEffet(papier, 120, 260, { position: 0 }).appels.filter(([k]) => k === 'rect').length, BOUTS_EN_PLUS)
+  assert.equal(caseEffet(papier, 120, 260).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(papier, 400, 260).encore, false)
+})
+
+test('matrices : décomposer et mélanger redonnent les extrémités, la rotation prend le plus court chemin', () => {
+  const proche = (a, b) => a.every((v, i) => Math.abs(v - b[i]) < 1e-6)
+  const m = composer(translation(5, -3), rotation(35), echelle(0.7, 1.2))
+  const d = decomposer(m)
+  assert.ok(proche(melanger(m, m, 0.5), m), 'même matrice, même résultat')
+  assert.ok(proche(melanger(IDENTITE, m, 0), IDENTITE))
+  assert.ok(proche(melanger(IDENTITE, m, 1), m))
+  assert.ok(Math.abs(d.angle - 35) < 1e-6 && Math.abs(d.sx - 0.7) < 1e-6 && Math.abs(d.sy - 1.2) < 1e-6)
+  // de 170° à -170° : 20° par le chemin court, non 340° à rebours
+  const milieu = decomposer(melanger(rotation(170), rotation(-170), 0.5))
+  assert.ok(Math.abs(Math.abs(milieu.angle) - 180) < 1e-6, `${milieu.angle}`)
+  // une rotation et une réduction : le milieu est la moitié de chaque
+  const demi = decomposer(melanger(IDENTITE, composer(rotation(90), echelle(0.5)), 0.5))
+  assert.ok(Math.abs(demi.angle - 45) < 1e-6 && Math.abs(demi.sx - 0.75) < 1e-6, `${demi.angle} ${demi.sx}`)
+  // un biais se retrouve
+  assert.ok(Math.abs(decomposer(biais(10, 0)).skew - Math.tan((10 * Math.PI) / 180)) < 1e-6)
 })
 
 test('courbes : cubic-bezier et clés d\'animation comme le CSS', () => {

@@ -34,7 +34,8 @@ const RETOUCHES = `
 #pose .sprite-poussiere::before, #pose .sprite-poussiere::after { display: none !important; }
 #pose .sprite-fissure > i { background: none !important; box-shadow: none !important; outline: none !important; filter: none !important; }
 #pose .sprite-fissure > i::before { display: none !important; }
-#pose .sprite-grains > i, #pose .sprite-etincelles > i { display: none !important; }
+#pose .sprite-grains > i, #pose .sprite-etincelles > i, #pose .sprite-gouttes > i, #pose .sprite-copeauxA > i, #pose .sprite-copeauxB > i { display: none !important; }
+#pose .sprite-copeauxA::before, #pose .sprite-copeauxB::after { display: none !important; }
 `
 
 // Les morceaux qu'un effet peut demander (effets.js) ; ceux qui ne dépendent pas de la couleur du bloc ne se photographient qu'une fois.
@@ -42,9 +43,15 @@ const RETOUCHES = `
 // - soudure, soudureV : le même élément quand il déborde de la plaque (l'éclair de soudure du Métal), avec de quoi tenir son débord ;
 // - grains : le nuage de poussière du Béton (::after du bloc, teinté de la couleur du bloc) ;
 // - etincelles : les étincelles du Métal (::before du bloc), plus grandes que le bloc : un « grand » sprite, rangé à part.
-export const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'grains', 'etincelles']
+// BS96 :
+// - fil, filV : le fil de la Laine (::after du dessin, une fois à plat), teinté de la couleur du bloc ;
+// - copeauxA, copeauxB : les deux volées de copeaux du Bois (::after et ::before du bloc, 10 % de plus en haut et en bas) ;
+// - anneau : l'anneau clair du Bonbon qui gonfle (::after du dessin, son halo déborde du bloc) ;
+// - gouttes : les gouttes du Bonbon qui éclate (::before du bloc, 40 % de plus en haut et en bas, 10 % de côté).
+export const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'grains', 'etincelles', 'fil', 'filV', 'copeauxA', 'copeauxB', 'anneau', 'gouttes']
 export const MORCEAUX_SANS_COULEUR = ['poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'etincelles']
-const MORCEAUX_DEBORDANTS = ['soudure', 'soudureV']
+// Les morceaux qui débordent de leur bloc, et de combien (en fraction de la case, de chaque côté).
+const DEBORDS = { soudure: 0.2, soudureV: 0.2, fil: 0.15, filV: 0.15, copeauxA: 0.12, copeauxB: 0.12, anneau: 0.3, gouttes: 0.4 }
 const MORCEAUX_GRANDS = ['etincelles']
 
 const imagesEnLigne = new Map() // adresse d'une image du CSS -> son contenu en data:, lu une fois
@@ -139,6 +146,13 @@ function htmlSprite(sorte, couleur, x, y, cellule, colonnes, lignes) {
     case 'moitieBas': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-${sorte}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'soudure': return htmlSprite('fissure', couleur, x, y, cellule)
     case 'soudureV': return htmlSprite('fissureV', couleur, x, y, cellule)
+    // le fil de la Laine et l'anneau du Bonbon : le même élément que la fissure, un ::after du dessin, teinté de la couleur du bloc
+    case 'fil':
+    case 'anneau': return htmlSprite('fissure', couleur, x, y, cellule)
+    case 'filV': return htmlSprite('fissureV', couleur, x, y, cellule)
+    case 'copeauxA':
+    case 'copeauxB':
+    case 'gouttes': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-${sorte}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'grains':
     case 'etincelles': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-${sorte}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'fissure':
@@ -184,12 +198,12 @@ async function photographier({ doc, style, cellule, densite, couleurs, morceaux,
   // Seule l'ombre de l'aperçu a besoin de toute la marge (son halo) ; les autres sprites de case se découpent plus serré.
   const rogne = Math.round((g.marge - Math.min(g.marge, margeBloc(densite))) * densite)
   // Un morceau qui déborde de sa plaque (la soudure) garde de quoi tenir son débord, sans toute la marge de l'ombre de l'aperçu.
-  const rogneDebord = Math.round((g.marge - Math.min(g.marge, margeDebord(cellule, densite))) * densite)
+  const rogneDebord = (sorte) => Math.round((g.marge - Math.min(g.marge, margeDebord(cellule, densite, DEBORDS[sorte]))) * densite)
   // Les morceaux d'effet tiennent dans leur bloc : découpés au ras, ils coûtent deux fois moins à copier, à chaque image.
   petits.forEach((d, i) => {
     const { x, y } = g.cases[i]
     html += htmlSprite(d.sorte, d.couleur, x + g.marge, y + g.marge, cellule)
-    const r = d.sorte === 'ombre' ? 0 : MORCEAUX_DEBORDANTS.includes(d.sorte) ? rogneDebord : MORCEAUX.includes(d.sorte) ? g.margeDev : rogne
+    const r = d.sorte === 'ombre' ? 0 : d.sorte in DEBORDS ? rogneDebord(d.sorte) : MORCEAUX.includes(d.sorte) ? g.margeDev : rogne
     sprites.set(d.cle, { x: Math.round(x * densite) + r, y: Math.round(y * densite) + r, l: g.caseDev - 2 * r, h: g.caseDev - 2 * r, marge: g.margeDev - r })
   })
   // Un grand sprite : le bloc au milieu de sa place, `dx` et `dy` (pixels de l'écran) donnent le coin du sprite par rapport à celui du bloc.

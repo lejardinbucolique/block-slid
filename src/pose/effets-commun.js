@@ -85,3 +85,70 @@ export function hasard(ligne, col, rang) {
   h ^= h >>> 16
   return (h >>> 0) / 4294967296
 }
+
+// --- Matrices 2D (BS96) -----------------------------------------------------------------------------------------------------
+// Quand deux listes de transformations du CSS n'ont pas les mêmes fonctions (la Laine : scaleX scaleY puis translateY scaleX scaleY
+// rotate ; le Papier : scale rotate puis rotate scale skew...), le navigateur décompose chaque matrice (translation, rotation, biais,
+// échelle) et interpole les morceaux. Ici la même chose, sur des matrices [a, b, c, d, e, f] (celles de ctx.transform et de matrix()).
+
+export const IDENTITE = [1, 0, 0, 1, 0, 0]
+const RAD = Math.PI / 180
+
+// m puis n : appliquer m après n au point (le CSS « m n » : m(n(point))).
+export const produit = (m, n) => [
+  m[0] * n[0] + m[2] * n[1], m[1] * n[0] + m[3] * n[1],
+  m[0] * n[2] + m[2] * n[3], m[1] * n[2] + m[3] * n[3],
+  m[0] * n[4] + m[2] * n[5] + m[4], m[1] * n[4] + m[3] * n[5] + m[5],
+]
+export const composer = (...ms) => ms.reduce(produit, IDENTITE)
+export const translation = (x, y = 0) => [1, 0, 0, 1, x, y]
+export const echelle = (x, y = x) => [x, 0, 0, y, 0, 0]
+export const rotation = (deg) => [Math.cos(deg * RAD), Math.sin(deg * RAD), -Math.sin(deg * RAD), Math.cos(deg * RAD), 0, 0]
+// skew(ax, ay) du CSS : le biais en x de ax degrés (suivant y), en y de ay degrés (suivant x).
+export const biais = (ax, ay = 0) => [1, Math.tan(ay * RAD), Math.tan(ax * RAD), 1, 0, 0]
+
+// translation, échelle, biais, angle (degrés) : la décomposition d'une matrice 2D, celle de la spécification du CSS.
+export function decomposer([a, b, c, d, e, f]) {
+  let sx = Math.hypot(a, b)
+  let sy
+  const r0x = sx ? a / sx : 1
+  const r0y = sx ? b / sx : 0
+  let skew = r0x * c + r0y * d
+  let r1x = c - r0x * skew
+  let r1y = d - r0y * skew
+  sy = Math.hypot(r1x, r1y)
+  if (sy) { r1x /= sy; r1y /= sy; skew /= sy }
+  // un déterminant négatif : un axe retourné
+  let angle = Math.atan2(r0y, r0x) / RAD
+  if (r0x * r1y - r0y * r1x < 0) {
+    sx = -sx; sy = -sy; skew = -skew
+    angle += angle < 0 ? 180 : -180
+  }
+  return { tx: e, ty: f, sx, sy, skew, angle }
+}
+
+export function recomposer({ tx, ty, sx, sy, skew, angle }) {
+  return composer(translation(tx, ty), rotation(angle), [1, 0, skew, 1, 0, 0], echelle(sx, sy))
+}
+
+// La matrice à la fraction e de m0 vers m1, comme le navigateur l'interpole : chaque morceau de la décomposition, la rotation par le
+// plus court chemin.
+export function melanger(m0, m1, e) {
+  const a = decomposer(m0)
+  const b = decomposer(m1)
+  let delta = b.angle - a.angle
+  if (delta > 180) delta -= 360
+  else if (delta < -180) delta += 360
+  return recomposer({
+    tx: entre(a.tx, b.tx, e), ty: entre(a.ty, b.ty, e),
+    sx: entre(a.sx, b.sx, e), sy: entre(a.sy, b.sy, e),
+    skew: entre(a.skew, b.skew, e), angle: a.angle + delta * e,
+  })
+}
+
+// Pose sur le contexte la matrice `m` autour du point (ox, oy) : transform-origin du CSS.
+export function transformerAutour(ctx, m, ox, oy) {
+  ctx.translate(ox, oy)
+  ctx.transform(m[0], m[1], m[2], m[3], m[4], m[5])
+  ctx.translate(-ox, -oy)
+}

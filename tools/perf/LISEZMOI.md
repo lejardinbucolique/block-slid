@@ -38,3 +38,7 @@ Les pistes, voir `pistes/LISEZMOI.md`.
 # Effacements du Métal et du Béton dans la grille dessinée (BS95)
 
 `pose-rendu-pose.mjs` : le scénario `colonne` (une colonne qui se complète, la barre de 4 debout) donne les versions verticales de la soudure du Métal et de la fissure du Béton, que `ligne1` ne montre pas. Les captures se comparent comme en BS94 (`GRILLE=1`, `INSTANTS="allume:60,140,220;efface:30,90,160"`, puis `python diff-captures.py <dom> <grille>`) ; `pistes/captures/bs95-*.png` : le DOM (à gauche) et le canvas (à droite) aux mêmes instants. Les chiffres avant/après sont dans `pistes/RESULTATS.md` (section BS95).
+
+# Effacements de la Laine, du Bois, du Bonbon et du Papier dans la grille dessinée (BS96)
+
+Mêmes outils qu'en BS94 et BS95 (`GRILLE=1`, `INSTANTS=`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs96-*.png` : le CSS (à gauche ou au-dessus) et le canvas aux mêmes instants. Les chiffres avant/après et le Bois sans rotation des copeaux sont dans `pistes/RESULTATS.md` (section BS96). Passer un chemin absolu à `pose-rendu-pose.mjs` (une copie du dépôt avec une constante changée, par exemple `ECHARDES_EN_PLUS = 0`) permet de mesurer une variante sans toucher au dépôt.
