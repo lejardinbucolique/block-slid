@@ -15,6 +15,10 @@ import { laine, bande, CRANS } from '../src/pose/effet-laine.js'
 import { bois, ECHARDES_EN_PLUS } from '../src/pose/effet-bois.js'
 import { bonbon, GOUTTES_EN_PLUS } from '../src/pose/effet-bonbon.js'
 import { papier, BOUTS_EN_PLUS } from '../src/pose/effet-papier.js'
+import { verre, ECLATS_EN_PLUS, ROTATION_ECLATS } from '../src/pose/effet-verre.js'
+import { neon, ETINCELLES_EN_PLUS as ETINCELLES_NEON } from '../src/pose/effet-neon.js'
+import { gemme, ETINCELLES_EN_PLUS as ETINCELLES_GEMME, ROTATION_PIERRE } from '../src/pose/effet-gemme.js'
+import { uni, PAILLETTES_EN_PLUS } from '../src/pose/effet-uni.js'
 import { stylesDuJeu } from '../src/ui/styles.js'
 import { JEU_BLOCK_POSE } from '../src/jeux.js'
 
@@ -151,12 +155,14 @@ test('planche : seules les règles de la grille et du style photographié y entr
 
 // --- Effets ------------------------------------------------------------------------------------
 
-test('effets : sept styles ont le leur, chaque autre style de block-pose l\'effet générique', () => {
+test('effets : les onze styles de block-pose ont le leur, seul un style inconnu prend l\'effet générique', () => {
   const styles = stylesDuJeu(JEU_BLOCK_POSE).map((s) => s.id)
   assert.equal(styles.length, 11)
   for (const s of styles) {
     const e = effetDuStyle(s)
-    assert.equal(e, ['marbre', 'metal', 'beton', 'laine', 'bois', 'bonbon', 'papier'].includes(s) ? EFFETS[s] : generique, s)
+    assert.equal(e, EFFETS[s], s)
+    assert.notEqual(e, generique, `${s} reste sur l'effet générique`)
+    assert.equal(e.nom, s)
     assert.equal(typeof e.allume, 'function')
     assert.equal(typeof e.efface, 'function')
     for (const m of e.morceaux) assert.ok(MORCEAUX.includes(m), `${s} : morceau inconnu ${m}`)
@@ -193,7 +199,7 @@ function caseEffet(effet, t, duree, extra = {}) {
 }
 
 test('effets : chaque effet dessine pendant sa durée, puis s\'arrête ; l\'alpha est rendu tel qu\'il était', () => {
-  for (const effet of [generique, EFFETS.marbre, metal, beton, laine, bois, bonbon, papier]) {
+  for (const effet of [generique, EFFETS.marbre, metal, beton, laine, bois, bonbon, papier, verre, neon, gemme, uni]) {
     for (const genre of ['allume', 'efface']) {
       for (const vertical of [false, true]) {
         const duree = genre === 'allume' ? 320 : 260
@@ -364,6 +370,161 @@ test('Papier : la feuille se rabat après le délai de sa case, se froisse en bo
   assert.equal(caseEffet(papier, 120, 260, { position: 0 }).appels.filter(([k]) => k === 'rect').length, BOUTS_EN_PLUS)
   assert.equal(caseEffet(papier, 120, 260).ctx.globalAlpha, 1)
   assert.equal(caseEffet(papier, 400, 260).encore, false)
+})
+
+// Un contexte dont on relève l'opacité de chaque drawImage : { ctx, vus }.
+function contexteAlpha() {
+  const { ctx } = fauxCanvas()
+  const vus = []
+  const proxy = new Proxy(ctx, {
+    get: (o, k) => (k === 'drawImage' ? (...a) => { vus.push(o.globalAlpha); return o.drawImage(...a) } : o[k]),
+    set: (o, k, v) => { o[k] = v; return true },
+  })
+  return { proxy, vus }
+}
+const spriteBidon = () => ({ x: 0, y: 0, l: 100, h: 100, marge: 12 })
+
+test('Verre : la bande de lumière attend le délai de sa case et se coupe à la dalle, les trois éclats tombent après 10 % du temps', () => {
+  const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
+  // case 8 : délai 8/10 × 320 × .4 = 102 ms ; la colonne a la bande verticale
+  assert.equal(nom(caseEffet(verre, 100, 320, { genre: 'allume', position: 8 }), 'eclat'), 0)
+  assert.equal(nom(caseEffet(verre, 160, 320, { genre: 'allume', position: 8 }), 'eclat'), 1)
+  assert.equal(nom(caseEffet(verre, 160, 320, { genre: 'allume', position: 8, vertical: true }), 'eclatV'), 1)
+  assert.equal(nom(caseEffet(verre, 160, 320, { genre: 'allume', position: 8, vertical: true }), 'eclat'), 0)
+  assert.ok(caseEffet(verre, 160, 320, { genre: 'allume', position: 8 }).appels.some(([k]) => k === 'clip'), 'coupée à la dalle')
+  // la bande avance de gauche à droite (en colonne, de haut en bas) : sa translation croît
+  const marche = (t, vertical) => caseEffet(verre, t, 320, { genre: 'allume', position: 0, vertical }).appels.find(([k]) => k === 'translate')?.[vertical ? 2 : 1]
+  assert.ok(marche(100, false) < marche(200, false) && marche(200, false) < marche(300, false))
+  assert.ok(marche(100, true) < marche(200, true) && marche(200, true) < marche(300, true))
+  // l'effacement : B, A, C dans l'ordre des couches du DOM ; rien ne bouge avant 10 %, puis chaque éclat tourne de son côté
+  const ordre = caseEffet(verre, 20, 260).appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
+  assert.deepEqual(ordre, ['eclatB:#c33', 'eclatA:#c33', 'eclatC:#c33'])
+  const angles = (r) => r.appels.filter(([k]) => k === 'transform').map(([, a, b]) => (Math.atan2(b, a) * 180) / Math.PI)
+  assert.ok(angles(caseEffet(verre, 20, 260)).every((a) => Math.abs(a) < 1e-9), 'immobiles avant 10 %')
+  const apres = angles(caseEffet(verre, 200, 260))
+  assert.equal(apres.length, 3)
+  // les éclats ne tournent que si ROTATION_ECLATS le veut (0 : le canvas les déplace seulement, pour le coût) ; B tourne dans le sens horaire, A et C à l'inverse
+  if (ROTATION_ECLATS) assert.ok(apres[0] > 0 && apres[1] < 0 && apres[2] < 0, `sens : ${apres}`)
+  else assert.ok(apres.every((a) => a === 0), `sans rotation : ${apres}`)
+  const decalages = caseEffet(verre, 200, 260).appels.filter(([k]) => k === 'transform').map(([, , , , , e, f]) => [e, f])
+  assert.ok(decalages.every(([e, f]) => Math.hypot(e, f) > 0), 'chaque éclat est déplacé')
+  // les esquilles en plus : un triangle chacune, d'un seul tracé, toujours pareilles, éteintes avant la fin
+  const triangles = (r) => r.appels.filter(([k]) => k === 'closePath').length
+  assert.equal(triangles(caseEffet(verre, 120, 260)), ECLATS_EN_PLUS)
+  assert.equal(triangles(caseEffet(verre, 20, 260)), 0)
+  assert.equal(triangles(caseEffet(verre, 255, 260)), 0)
+  assert.deepEqual(caseEffet(verre, 120, 260).appels, caseEffet(verre, 120, 260).appels)
+  // l'éclair des cassures : seulement au début de la chute (quatre traits sur trois lignes)
+  const traits = (r) => r.appels.filter(([k]) => k === 'lineTo').length
+  assert.equal(traits(caseEffet(verre, 40, 260)), 4 + 2 * ECLATS_EN_PLUS)
+  assert.equal(traits(caseEffet(verre, 120, 260)), 2 * ECLATS_EN_PLUS)
+  assert.equal(caseEffet(verre, 120, 260).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(verre, 300, 260).encore, false)
+})
+
+test('Néon : le tube hésite par sauts de lumière après le délai de sa case, puis le halo enfle et tout s\'éteint d\'un coup à 30 %', () => {
+  // l'opacité du tube à l'allumage : 30 % de lumière entre 14 et 22 % du temps, 20 % entre 68 et 74 %, plein ailleurs
+  const opaciteTube = (t, extra = {}) => {
+    const { proxy, vus } = contexteAlpha()
+    neon.allume({ ctx: proxy, planche: {}, sprite: spriteBidon, couleur: '#c33', x: 100, y: 200, cote: 76, densite: 2, t, duree: 320, position: 0, cols: 10, vertical: false, ligne: 9, col: 4, ...extra })
+    return vus[0]
+  }
+  assert.equal(opaciteTube(0.1 * 320), 1)
+  assert.ok(Math.abs(opaciteTube(0.18 * 320) - 0.3) < 1e-9)
+  assert.equal(opaciteTube(0.3 * 320), 1)
+  assert.ok(Math.abs(opaciteTube(0.71 * 320) - 0.2) < 1e-9)
+  // case 8 : délai 8/10 × 320 × .25 = 64 ms ; avant lui le tube est plein
+  assert.ok(Math.abs(opaciteTube(64 + 0.18 * 320, { position: 8 }) - 0.3) < 1e-9)
+  assert.equal(opaciteTube(0.18 * 320, { position: 8 }), 1, 'avant son délai il est plein')
+  // l'effacement : le tube puis son halo avant 30 %, le tube seul après ; le second tube (bloc) est remplacé par le halo
+  const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
+  assert.equal(nom(caseEffet(neon, 40, 260), 'eteint:#c33'), 1)
+  assert.equal(nom(caseEffet(neon, 40, 260), 'halo:#c33'), 1)
+  assert.equal(nom(caseEffet(neon, 40, 260), 'bloc:#c33'), 0)
+  assert.equal(nom(caseEffet(neon, 150, 260), 'halo:#c33'), 0, 'le halo s\'est éteint à 31 %')
+  assert.equal(nom(caseEffet(neon, 150, 260), 'eteint:#c33'), 1)
+  // le tube s'éteint d'un coup : 100 % jusqu'à 30 %, 8 % à 31 %
+  const { proxy: avant, vus: v1 } = contexteAlpha()
+  neon.efface({ ctx: avant, planche: {}, sprite: spriteBidon, couleur: '#c33', x: 100, y: 200, cote: 76, densite: 2, t: 0.29 * 260, duree: 260, position: 0, cols: 10, vertical: false, ligne: 9, col: 4 })
+  assert.equal(v1[0], 1)
+  const { proxy: apres, vus: v2 } = contexteAlpha()
+  neon.efface({ ctx: apres, planche: {}, sprite: spriteBidon, couleur: '#c33', x: 100, y: 200, cote: 76, densite: 2, t: 0.31 * 260, duree: 260, position: 0, cols: 10, vertical: false, ligne: 9, col: 4 })
+  assert.ok(Math.abs(v2[0] - 0.08) < 1e-9)
+  // les arcs avant l'extinction (deux zigzags de trois segments), les jets après : un trait chacun
+  const traits = (r) => r.appels.filter(([k]) => k === 'lineTo').length
+  assert.equal(traits(caseEffet(neon, 40, 260)), 2 * 3)
+  assert.equal(traits(caseEffet(neon, 150, 260)), ETINCELLES_NEON)
+  assert.equal(traits(caseEffet(neon, 255, 260)), 0)
+  assert.deepEqual(caseEffet(neon, 150, 260).appels, caseEffet(neon, 150, 260).appels)
+  assert.equal(caseEffet(neon, 40, 260).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(neon, 300, 260).encore, false)
+})
+
+test('Gemme : la pierre scintille, le balayage attend le délai de sa case et traverse le bloc, la pierre éclate sous sa gerbe', () => {
+  const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
+  // case 8 : délai du balayage 8/10 × 320 × .45 = 115 ms ; il dure 55 % de 320
+  assert.equal(nom(caseEffet(gemme, 100, 320, { genre: 'allume', position: 8 }), 'balayage'), 0)
+  assert.equal(nom(caseEffet(gemme, 150, 320, { genre: 'allume', position: 8 }), 'balayage'), 1)
+  assert.equal(nom(caseEffet(gemme, 150, 320, { genre: 'allume', position: 8, vertical: true }), 'balayageV'), 1)
+  assert.equal(nom(caseEffet(gemme, 300, 320, { genre: 'allume', position: 8 }), 'balayage'), 0, 'passé : plus rien')
+  assert.ok(caseEffet(gemme, 150, 320, { genre: 'allume', position: 8 }).appels.some(([k]) => k === 'clip'), 'coupé au bloc')
+  const marche = (t, vertical) => caseEffet(gemme, t, 320, { genre: 'allume', position: 0, vertical }).appels.find(([k]) => k === 'translate')?.[vertical ? 2 : 1]
+  assert.ok(marche(60, false) < marche(110, false) && marche(110, false) < marche(160, false))
+  assert.ok(marche(60, true) < marche(110, true))
+  // la pierre scintille : son opacité baisse à 82 % à 30 % du temps
+  const { proxy, vus } = contexteAlpha()
+  gemme.allume({ ctx: proxy, planche: {}, sprite: spriteBidon, couleur: '#c33', x: 100, y: 200, cote: 76, densite: 2, t: 0.3 * 320, duree: 320, position: 0, cols: 10, vertical: false, ligne: 9, col: 4 })
+  assert.ok(Math.abs(vus[0] - 0.82) < 1e-9)
+  // l'effacement : la pierre puis la gerbe par-dessus ; la gerbe est retournée une colonne sur deux
+  const ordre = caseEffet(gemme, 100, 260).appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
+  assert.deepEqual(ordre, ['bloc:#c33', 'etoiles:#c33'])
+  const retourne = (r) => r.appels.some(([k, x]) => k === 'scale' && x === -1)
+  assert.equal(retourne(caseEffet(gemme, 100, 260, { col: 4 })), false)
+  assert.equal(retourne(caseEffet(gemme, 100, 260, { col: 5 })), true)
+  // la pierre tourne (jusqu'à 8°) après 25 % du temps et se réduit : sa matrice se resserre
+  const matrice = (t) => caseEffet(gemme, t, 260).appels.find(([k]) => k === 'transform')
+  const echelles = [100, 140, 190, 240].map((t) => Math.hypot(matrice(t)[1], matrice(t)[2]))
+  for (let i = 1; i < echelles.length; i++) assert.ok(echelles[i] < echelles[i - 1], `pierre de plus en plus petite : ${echelles}`)
+  const angle = (t) => (Math.atan2(matrice(t)[2], matrice(t)[1]) * 180) / Math.PI
+  assert.equal(angle(40), 0, 'pas de rotation avant 25 %')
+  // la rotation de 8° ne se joue que si ROTATION_PIERRE le veut (0 : la pierre se réduit seulement, pour le coût)
+  if (ROTATION_PIERRE) assert.ok(angle(240) > 5 && angle(240) < 8)
+  else assert.equal(angle(240), 0)
+  // les étincelles en plus : un losange chacune, blanches puis de la couleur de la pierre, éteintes avant la fin
+  const losanges = (r) => r.appels.filter(([k]) => k === 'closePath').length
+  assert.equal(losanges(caseEffet(gemme, 100, 260)), ETINCELLES_GEMME)
+  assert.equal(losanges(caseEffet(gemme, 255, 260)), 0)
+  assert.deepEqual(caseEffet(gemme, 100, 260).appels, caseEffet(gemme, 100, 260).appels)
+  assert.equal(caseEffet(gemme, 100, 260).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(gemme, 300, 260).encore, false)
+})
+
+test('Uni : le bloc s\'éclaire en grossissant de 12 % à 35 % du temps, puis se réduit en s\'éteignant, sous ses paillettes', () => {
+  const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
+  assert.equal(nom(caseEffet(uni, 100, 300), 'bloc:#c33'), 1)
+  // le bloc grossit jusqu'à 35 % du temps (1,12), puis rétrécit : la largeur dessinée suit (drawImage : l'image, 4 de découpe, x, y, largeur)
+  const largeur = (t) => caseEffet(uni, t, 300).appels.find(([k]) => k === 'drawImage')[8]
+  assert.ok(largeur(60) > largeur(1) && largeur(105) > largeur(60), 'il grossit')
+  assert.ok(Math.abs(largeur(105) / 100 - 1.12) < 1e-6, 'à 35 % : 1,12')
+  assert.ok(largeur(150) < largeur(105) && largeur(250) < largeur(150), 'puis il rétrécit')
+  // l'éclat : brightness 1,8 au début (une passe « lighter » à 80 %), 2,2 à 35 % (deux passes), puis il retombe vers 1
+  const images = (t) => caseEffet(uni, t, 300).appels.filter(([k]) => k === 'drawImage').length
+  assert.equal(images(1), 2, 'bloc + une passe pour 1,8')
+  assert.equal(images(105), 3, 'bloc + deux passes pour 2,2')
+  assert.ok(images(250) <= 2, "l'éclat retombe (une passe à peine)")
+  // le bloc qui s'estompe se couvre d'un voile blanc de sa forme (« lighter » ne ferait que l'opacifier) : un tracé de plus, plus clair au début
+  const voiles = (t) => caseEffet(uni, t, 300).appels.filter(([k]) => k === 'roundRect').length
+  assert.equal(voiles(105), 0, 'bloc opaque : éclat par « lighter », pas de voile')
+  assert.equal(voiles(150), 1)
+  assert.equal(voiles(299), 0, "plus d'éclat à la fin")
+  // les paillettes : un carré chacune, deux couleurs d'un tracé chacune, éteintes avant la fin
+  const carres = (r) => r.appels.filter(([k]) => k === 'rect').length
+  assert.equal(carres(caseEffet(uni, 100, 300)), PAILLETTES_EN_PLUS)
+  assert.equal(carres(caseEffet(uni, 290, 300)), 0)
+  assert.equal(caseEffet(uni, 100, 300).appels.filter(([k]) => k === 'fill').length, PAILLETTES_EN_PLUS ? 2 : 0)
+  assert.deepEqual(caseEffet(uni, 100, 300).appels, caseEffet(uni, 100, 300).appels)
+  assert.equal(caseEffet(uni, 100, 300).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(uni, 400, 300).encore, false)
 })
 
 test('matrices : décomposer et mélanger redonnent les extrémités, la rotation prend le plus court chemin', () => {

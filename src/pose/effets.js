@@ -1,5 +1,5 @@
-// Les effets d'effacement de la grille dessinée (BS94), un module par style : le style qui a le sien le joue, les autres prennent
-// l'effet générique (rétrécir et estomper) en attendant le leur (BS97 Verre, Néon, Gemme, Uni).
+// Les effets d'effacement de la grille dessinée (BS94), un module par style : les onze styles de block-pose ont le leur (BS97 : Verre, Néon,
+// Gemme, Uni) ; l'effet générique (rétrécir et estomper) ne sert plus qu'à un style qu'on ajouterait sans lui écrire le sien.
 //
 // Un effet : { nom, morceaux, allume(c), efface(c) }. `morceaux` : les sprites en plus du bloc qu'il demande à la planche
 // (src/pose/sprites.js : « moitieHaut », « moitieBas », « poussiere », « fissure », « soudure », « grains », « etincelles »...). allume et efface dessinent une case à l'instant c.t et rendent vrai tant que
@@ -19,8 +19,12 @@ import { laine } from './effet-laine.js'
 import { bois } from './effet-bois.js'
 import { bonbon } from './effet-bonbon.js'
 import { papier } from './effet-papier.js'
+import { verre } from './effet-verre.js'
+import { neon } from './effet-neon.js'
+import { gemme } from './effet-gemme.js'
+import { uni } from './effet-uni.js'
 
-export const EFFETS = Object.freeze({ marbre, metal, beton, laine, bois, bonbon, papier })
+export const EFFETS = Object.freeze({ marbre, metal, beton, laine, bois, bonbon, papier, verre, neon, gemme, uni })
 
 export const effetDuStyle = (style) => EFFETS[style] ?? generique
 

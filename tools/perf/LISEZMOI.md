@@ -42,3 +42,9 @@ Les pistes, voir `pistes/LISEZMOI.md`.
 # Effacements de la Laine, du Bois, du Bonbon et du Papier dans la grille dessinée (BS96)
 
 Mêmes outils qu'en BS94 et BS95 (`GRILLE=1`, `INSTANTS=`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs96-*.png` : le CSS (à gauche ou au-dessus) et le canvas aux mêmes instants. Les chiffres avant/après et le Bois sans rotation des copeaux sont dans `pistes/RESULTATS.md` (section BS96). Passer un chemin absolu à `pose-rendu-pose.mjs` (une copie du dépôt avec une constante changée, par exemple `ECHARDES_EN_PLUS = 0`) permet de mesurer une variante sans toucher au dépôt.
+
+# Effacements du Verre, du Néon, de la Gemme et d'Uni dans la grille dessinée (BS97)
+
+Mêmes outils qu'en BS94 à BS96 (`GRILLE=1`, `INSTANTS=`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs97-*.png` : le CSS (à gauche ou au-dessus) et le canvas aux mêmes instants. Les chiffres avant/après, le bilan des onze styles et ce qui diffère du CSS sont dans `pistes/RESULTATS.md` (section BS97).
+
+`valeurs-effets-pose.mjs <dépôt> [styles] [genres] [instants]` (`POSITION=<rang dans la ligne>`, `COLONNE=1`) : compare l'effet à Chrome sans passer par une image. Il pose un bloc d'essai dans la grille de la page, met ses animations en pause à chaque instant (`currentTime`, délai compris), lit l'opacité et la transformation calculées de chaque élément animé (le dessin, son `::after`, le `::before` et le `::after` du bloc), joue le module d'effet sur un contexte qui note la matrice et l'opacité de chaque `drawImage`, et imprime les deux côte à côte (✓ si l'écart est sous 0,6 px, 0,01 d'opacité et 0,01 de matrice). C'est le seul moyen sûr de vérifier un allumage : une capture du CSS pendant l'allumage n'est pas fiable (déjà noté en BS94).

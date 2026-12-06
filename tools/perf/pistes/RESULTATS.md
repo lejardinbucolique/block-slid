@@ -95,3 +95,55 @@ Mesures du 06/12/2026, même banc que ci-dessus (`pose-rendu-pose.mjs`, Chrome h
 ## Le décalage d'un pixel du Papier au repos (relevé de BS94), non repris
 
 BS95 l'a documenté sans le résoudre (voir plus haut : il existe à toutes les densités pour Métal, Papier et Verre, le DOM s'écarte de sa propre mise en page, le canvas la suit). Je n'ai rien changé pour le Papier : pas de correction à la main.
+
+# BS97 : les effacements du Verre, du Néon, de la Gemme et d'Uni dans la grille dessinée
+
+Mesures du 06/12/2026, même banc que ci-dessus (`pose-rendu-pose.mjs`, Chrome headless CPU, 412x800 densité 2, CPU ralenti x6, niveau 1) : plus longue image / médiane en ms, Verre · Néon · Gemme · Uni. Le poste manquait de mémoire : les mesures de la version rendue (DOM, enrichie) ont été prises à **3 essais**, un Chrome à la fois (un style et un scénario par passe, Chrome et node fermés entre les passes) ; l'effet générique et le « CSS seul » viennent d'une première passe à 5 essais. Une image normale dure 17 ms, le bruit d'une mesure est d'environ ± 50 ms.
+
+| Version | pose simple | 1 ligne | 4 lignes |
+| --- | --- | --- | --- |
+| DOM (case d'essai éteinte, v84) | 33/33 · 50/50 · 67/33 · 83/33 | 233/217 · 117/100 · 133/117 · 83/67 | 267/250 · 383/233 · 417/300 · 250/183 |
+| Grille dessinée, effet générique (v84, 5 essais) | 67/33 · 50/33 · 67/50 · 67/50 | 100/67 · 84/50 · 83/67 · 100/67 | 117/100 · 100/100 · 100/100 · 133/100 |
+| Grille dessinée, CSS seul, rotations jouées (5 essais) | 100/50 · 50/50 · 50/50 · 67/50 | 83/67 · 67/50 · 83/67 · 283/233 | 183/183 · 117/100 · 200/183 · 167/150 |
+| **Grille dessinée, enrichie** (v85) | 67/50 · 67/50 · 50/33 · 67/33 | 100/50 · 100/67 · 83/67 · 100/67 | 167/133 · 150/117 · 150/117 · 233/183 |
+
+- **Le coût était dans les rotations, pas dans les ajouts.** Avec leurs rotations, l'enrichie rejoint le CSS seul (Verre 217/217 contre 183/183, Gemme 250/200 contre 200/183 à 4 lignes, 3 essais) : les ajouts ne coûtent rien de mesurable. Mais trois éclats de verre qui tournent par case, ou la pierre qui tourne en se réduisant, doublent le coût de l'effet générique, comme les copeaux du Bois en BS96. Essais à 4 lignes (3 essais, médiane) : Verre sans la rotation des éclats **100** (le générique : 100) ; Gemme sans la rotation de la pierre 150, sans la gerbe d'étoiles 133 (avec les deux : 200). `ROTATION_ECLATS = 0` (`effet-verre.js`) et `ROTATION_PIERRE = 0` (`effet-gemme.js`) : les éclats et la pierre se déplacent, s'estompent et se réduisent, sans tourner ; 1 les rend comme au CSS. La gerbe de la Gemme est gardée (c'est l'étincelle du style), mais ne copie plus que ce qu'elle occupe (les 30 % de marge transparente sur ses côtés sont rognés).
+- **Uni** : son DOM est déjà le plus léger (183 de médiane à 4 lignes) : le canvas n'a presque rien à gagner, et chaque ajout se paie (233/200 avec les paillettes, 183/167 sans, 167/133 sans éclat ni voile, générique 133/100). `PAILLETTES_EN_PLUS = 0` par défaut (6 les rend). Le filtre `brightness()` du canvas, exact, a été essayé pour l'éclat du bloc qui s'estompe : 2,4 s de tâches à 4 lignes, abandonné.
+- Le Verre, le Néon et la Gemme sont à la moitié du DOM à 4 lignes (167/133 contre 267/250, 150/117 contre 383/233, 150/117 contre 417/300), et le Néon et la Gemme à 20 ms de l'effet générique.
+- Les captures côte à côte (le CSS à gauche, le canvas à droite, aux mêmes instants de l'effacement, une rangée par instant) : `captures/bs97-verre-ligne.png`, `-colonne.png`, et de même pour `neon`, `gemme`, `uni`. Ni l'allumage ni les « +104 » ne s'y comparent : la capture du CSS en plein allumage n'est pas fiable (la page passe à l'effacement pendant la prise, déjà noté en BS94), et les points qui montent ne sont pas dans le canvas. L'allumage et l'effacement se vérifient par les valeurs, ci-dessous.
+
+## Vérifié contre Chrome, valeur par valeur
+
+`valeurs-effets-pose.mjs` (nouveau) pose un bloc d'essai dans la grille de la page, met ses animations CSS en pause à chaque instant (délai compris), lit l'opacité et la transformation calculées de chaque élément animé (le dessin, son `::after`, le `::before` et le `::after` du bloc), joue le module d'effet sur un contexte qui note la matrice et l'opacité de chaque `drawImage`, et compare : opacité, translation du centre du bloc, matrice. Pour les quatre styles, en ligne et en colonne, de 20 à 300 ms : **écart de 0,02 px au plus pour une translation, 0,0002 pour une opacité ou une matrice** (Verre : trois éclats, bande de lumière avec son délai ; Néon : les sauts de lumière du tube, le tube qui grossit puis s'éteint à 31 %, le halo, dont l'opacité se multiplie à celle du tube et qui grossit avec lui ; Gemme : le scintillement, le balayage de la pierre, la pierre et la gerbe ; Uni : l'échelle, l'opacité et l'éclat). Les seules différences voulues sont les rotations éteintes (Verre, Gemme) et, pour Uni, le voile blanc qui remplace l'éclat pendant que le bloc s'estompe.
+
+## Ce que le canvas fait comme le CSS, et autrement
+
+- Verre : la bande de lumière en biais (photographiée, `eclat`, `eclatV`) traverse la dalle de gauche à droite (de haut en bas pour une colonne), coupée à son coin arrondi ; la dalle se brise en trois éclats (photographiés avec leur découpe, `eclatA`, `eclatB`, `eclatC`, peints dans l'ordre des couches du DOM : B, A, C) qui tombent chacun de leur côté (translation du CSS, sans rotation) et s'estompent.
+- Néon : le tube hésite par ses sauts de lumière ; à l'effacement le halo enfle, le tube grossit de 7 %, tout s'éteint à 31 %, et une rémanence pâle s'estompe. Le second tube, fin, que le CSS remplace par le halo à l'effacement, n'est plus dessiné non plus (sprite `eteint` : le tube sans lui ; sprite `halo` : le halo seul, avec son ombre qui déborde).
+- Gemme : la pierre scintille, un balayage de lumière en biais la traverse, coupé au bord du bloc ; à l'effacement elle se réduit à .35 en s'éteignant sous la gerbe d'étincelles et d'étoiles, retournée une colonne sur deux (le CSS décale ses étoiles d'une colonne à l'autre).
+- Uni : le bloc s'éclaire (brightness 1,8 puis 2,2), grossit de 12 %, puis se réduit à .2 en s'éteignant. Tant qu'il est opaque l'éclat est exact (une ou deux passes « lighter ») ; **« lighter » n'éclaire que ce qui est opaque** (sur un pixel à demi transparent il l'opacifie, la couleur reste la même : trouvé en comparant les captures), le bloc qui s'estompe se couvre donc d'un voile blanc de sa forme, d'autant plus clair que l'éclat du CSS est fort.
+- En plus du CSS (constantes à 0 pour le retrouver) : un éclair blanc le long des cassures du Verre et sept esquilles de verre (`ECLATS_EN_PLUS`), des arcs électriques sur le tube du Néon, une flambée à chaque reprise du tube et six jets à l'extinction (`ETINCELLES_EN_PLUS`), huit losanges d'étincelles de la Gemme (`ETINCELLES_EN_PLUS`). Uni : les paillettes, éteintes (voir plus haut).
+
+## Bilan des onze styles à 4 lignes : DOM contre grille dessinée
+
+Plus longue image / médiane en ms, CPU x6. Les chiffres ne sont pas tous pris le même jour ni avec le même nombre d'essais (chaque tâche a mesuré les siens avec le DOM de son époque) : à lire comme des ordres de grandeur, le bruit est d'environ ± 50 ms.
+
+| Style | DOM | Grille dessinée | Source |
+| --- | --- | --- | --- |
+| Uni | 250/183 | 233/183 | BS97 (3 essais) |
+| Marbre | 383 (pire essai de 3, BS92) | 117/117 : l'effet générique du prototype de BS92 ; l'effet propre du Marbre (BS94) n'a pas été mesuré à 4 lignes | BS92, BS94 |
+| Métal | 683/550 | 217/183 | BS95 |
+| Béton | 450/433 | 117/100 | BS95 |
+| Laine | 317/267 | 133/100 | BS96 |
+| Bois | 300/283 | 167/150 | BS96 |
+| Bonbon | 383/333 | 167/150 | BS96 |
+| Papier | 350/317 | 117/100 | BS96 |
+| Verre | 267/250 | 167/133 | BS97 (3 essais) |
+| Néon | 383/233 | 150/117 | BS97 (3 essais) |
+| Gemme | 417/300 | 150/117 | BS97 (3 essais) |
+
+Aucun style ne reste sur l'effet générique (`test/pose-grille-dessinee.test.js`, « les onze styles de block-pose ont le leur »). À 4 lignes, la grille dessinée est plus légère que le DOM pour les dix styles texturés, de moitié ou davantage pour la plupart ; Uni reste au niveau de son DOM, déjà fluide. Le Métal (183 de médiane) reste le plus lourd des onze, puis le Bois, le Bonbon et le Verre (133 à 150).
+
+## Les décalages au repos du Verre et de la Gemme (relevés de BS94), non repris
+
+La consigne de BS97 les laisse de côté (ne pas chercher la cause dans cette tâche) : rien n'a été cherché ni changé. Mesure, pour qui voudra les reprendre : `CAPTURE=<dossier> INSTANTS="repos:0"` dans `pose-rendu-pose.mjs`, avec et sans `GRILLE=1`, puis `python diff-captures.py`.
