@@ -30,3 +30,40 @@ Au repos, les sprites, le calque par ligne, le canvas et « sans effets secondai
 ## Poids des sprites (PNG, 20 couleurs, densité 2)
 
 Uni 18 Ko, Métal 92, Gemme 90, Bois 99, Verre 104, Papier 144, Marbre 151, Néon 172, Béton 176, Bonbon 203, Laine 247 : environ 1,5 Mo pour les onze styles, à charger style par style (ou à produire au premier lancement par le même CSS et garder en cache, ce qui évite de les livrer). En WebP, environ la moitié.
+
+# BS95 : les effacements du Métal et du Béton dans la grille dessinée
+
+Mesures du 06/12/2026, même banc que ci-dessus (`pose-rendu-pose.mjs`, Chrome headless CPU, 412x800 densité 2, CPU ralenti x6, niveau 1), **5 essais** : plus longue image en ms, pire essai / médiane, Métal / Béton. Une image normale dure 17 ms, le bruit d'une mesure est d'environ ± 50 ms.
+
+| Version | pose simple | 1 ligne | 4 lignes |
+| --- | --- | --- | --- |
+| DOM (case d'essai éteinte, v82) | 50/33 · 50/33 | 217/200 · 167/150 | 683/550 · 450/433 |
+| Grille dessinée, effet générique (v82) | 67/50 · 67/50 | 100/83 · 67/67 | 117/117 · 117/100 |
+| **Grille dessinée, Métal et Béton, CSS seul** (v83, sans les ajouts) | 67/50 · 50/33 | 100/67 · 67/67 | 183/183 · 117/100 |
+| **Grille dessinée, Métal et Béton, enrichis** (v83) | 50/33 · 83/33 | 100/67 · 83/50 | 217/183 · 117/100 |
+
+- Les ajouts (traits d'étincelles du Métal, grains et éclats du Béton) ne coûtent rien de mesurable : 4 lignes 183/183 contre 183/183 pour le Métal, 117/100 contre 117/100 pour le Béton.
+- Le Béton redessiné rejoint l'effet générique (117/100 à 4 lignes, contre 450/433 en DOM). Le Métal est plus lourd que le générique à 4 lignes (183 contre 117 en médiane : la soudure et le nuage d'étincelles sont de grands sprites, copiés quarante fois par image) mais reste à un tiers du DOM (550) et au niveau du prototype canvas de BS92 (167 pour le Métal).
+- Les captures côte à côte (le DOM à gauche ou au-dessus, le canvas à l'autre place, aux mêmes instants) : `captures/bs95-metal-ligne.png`, `bs95-metal-colonne.png`, `bs95-beton-ligne.png`, `bs95-beton-colonne.png`.
+
+## Ce que le canvas fait comme le CSS, et autrement
+
+- Métal : la soudure et la fissure de la colonne, les étincelles, la chute de la plaque (pivot du coin haut gauche, 18 % de côté, 120 % de chute, 9°) suivent les mêmes durées, délais et courbes. Les dessins sont photographiés avec le CSS du style (aucun fichier d'image) ; les étincelles, plus grandes que le bloc, ont leur propre bande dans la planche (`grands`).
+- Béton : trois pas de fissure, tressaillement de la dalle, dalle qui s'écrase sur son bord bas, nuage de poussière teinté de la couleur du bloc (un sprite par couleur) ; le CSS décale les grains du nuage d'une colonne à l'autre, le canvas retourne une colonne sur deux.
+- Dans le canvas, une plaque qui tombe passe par-dessus les cases voisines ; au DOM, le fond des cases suivantes en cachait le bas (visible sur une colonne qui s'efface).
+- Dans le DOM, les étincelles du Métal grossissent en gros ronds flous (leur couche est dessinée petite puis agrandie) ; dans le canvas elles restent nettes, à la taille que donne le CSS.
+- En plus : le Métal lance six traits d'étincelles avec leur traîne (trois couleurs, un tracé chacune) ; le Béton lâche douze grains et éclats de la couleur du bloc (un seul tracé). Des constantes de `effet-metal.js` et `effet-beton.js` (`ETINCELLES_EN_PLUS`, `GRAINS_EN_PLUS`) les éteignent.
+
+## Le décalage d'un pixel du Métal au repos (relevé de BS94), non résolu
+
+`DPR=<densité>` (nouveau, `pose-rendu-pose.mjs`) fixe la densité de l'écran émulé ; écart au repos entre le DOM et la grille dessinée (pixels différents de plus de 8, sur tout l'écran) :
+
+| Densité | Béton | Métal | Papier | Verre |
+| --- | --- | --- | --- | --- |
+| 1 | 0 | 34 435 | 15 529 | 17 316 |
+| 2 | 40 | 91 624 | 59 649 | 67 227 |
+| 2,625 | 108 937 | 254 106 | 159 953 | 195 118 |
+| 3 | 51 | 252 510 | 136 994 | 142 359 |
+
+- Pour les trois styles dessinés en inset de 1,5 px (Métal, Papier, Verre), le décalage existe à toutes les densités, y compris 1 et 3 : ce n'est donc pas la fraction de la position de la grille. À densité 2, le meilleur recalage du canvas sur le DOM est de 1 pixel à gauche et 1 pixel plus bas, seulement là où il y a des blocs ; les cases libres sont identiques. Le DOM peint le dessin du Métal à (112, 630) alors que sa boîte de mise en page est à (111, 630,94) (`getBoundingClientRect`) : c'est le DOM qui s'écarte de sa propre mise en page, le canvas la suit. Les ombres adoucies y sont aussi échantillonnées autrement (le trait sombre d'un pixel du canvas devient deux pixels moins foncés dans le DOM). Je n'ai pas trouvé de règle de Chrome qui l'explique, donc pas de correction : un décalage ajusté à la main pour la densité 2 serait faux ailleurs.
+- **À 2,625** (le Pixel et plusieurs téléphones), même le Béton, au pixel près partout ailleurs, diffère sur les rangées du bas (écart moyen de 4 à 5 sur 255, contre 1 à 1,6 en haut ; aucun recalage d'ensemble ne le corrige) : les arrondis de la position de chaque case ne tombent pas comme ceux du navigateur. C'est le socle de BS94 (`caseDansCanvas`), pas les effets ; à reprendre séparément, avec la densité 2,625.

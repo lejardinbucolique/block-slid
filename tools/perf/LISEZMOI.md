@@ -34,3 +34,7 @@ Les pistes, voir `pistes/LISEZMOI.md`.
 # Grille dessinée (BS94)
 
 `pose-rendu-pose.mjs` : `GRILLE=1` allume la case « Grille dessinée d'un seul bloc » (la grille peinte dans un canvas) et attend que sa planche de sprites soit à l'écran avant de mesurer. Avec `CAPTURE`, `INSTANTS="allume:60,160;efface:40,100"` photographie ces instants-là en temps réel (une case qui attend son délai n'a pas encore commencé), dans les deux modes : l'animation CSS figée à cet instant, ou l'horloge du canvas figée au même instant après le début de l'étape (le canvas des effets porte `data-etape` et `data-debut`). `python diff-captures.py <dom> <grille>` compare.
+
+# Effacements du Métal et du Béton dans la grille dessinée (BS95)
+
+`pose-rendu-pose.mjs` : le scénario `colonne` (une colonne qui se complète, la barre de 4 debout) donne les versions verticales de la soudure du Métal et de la fissure du Béton, que `ligne1` ne montre pas. Les captures se comparent comme en BS94 (`GRILLE=1`, `INSTANTS="allume:60,140,220;efface:30,90,160"`, puis `python diff-captures.py <dom> <grille>`) ; `pistes/captures/bs95-*.png` : le DOM (à gauche) et le canvas (à droite) aux mêmes instants. Les chiffres avant/après sont dans `pistes/RESULTATS.md` (section BS95).

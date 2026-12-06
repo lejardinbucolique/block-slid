@@ -212,9 +212,10 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
     const t = maintenant()
     const effet = effetDuStyle(style)
     let encore = false
+    const apres = [] // ce qui se trace par-dessus toutes les cases (effet.efface le demande par c.apres)
     for (const [k, a] of animees) {
       const { x, y } = coin(a.ligne, a.col)
-      const c = { ctx: cEffets, planche: feuille.canvas, sprite, couleur: a.couleur, x, y, cote: cellule * densite, densite, t: t - a.debut, duree: a.duree, position: a.position, cols: colonnes, vertical: a.vertical, ligne: a.ligne, col: a.col }
+      const c = { ctx: cEffets, planche: feuille.canvas, sprite, couleur: a.couleur, x, y, cote: cellule * densite, densite, t: t - a.debut, duree: a.duree, position: a.position, cols: colonnes, vertical: a.vertical, ligne: a.ligne, col: a.col, apres }
       if (a.genre === 'pop') {
         if (pop(c)) encore = true
         else {
@@ -223,6 +224,7 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
         }
       } else if (effet[a.genre](c)) encore = true
     }
+    for (const trace of apres) trace()
     // Les bandes, les lignes puis les colonnes, puis l'ombre par-dessus : l'ordre des couches du DOM.
     for (const l of bandes.lignes) {
       const { x, y } = coin(l, 0)

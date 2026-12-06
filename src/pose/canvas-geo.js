@@ -37,10 +37,18 @@ const versLeHaut = (v, q) => Math.ceil(v / q) * q
 // compris : avec la marge de l'ombre de l'aperçu, quatre fois celle de la case.
 export const margeBloc = (densite) => versLeHaut(8, pasDensite(densite))
 
+// La marge d'un sprite qui déborde de son bloc de ce que le CSS lui donne en plus (la soudure du Métal : 20 % de la plaque d'un côté, 10 %
+// de l'autre ; BS95), en px CSS, arrondie au pas, avec 2 px pour les bords adoucis. Un sprite de plus d'un bloc coûte sa surface à
+// chaque copie : cette marge-là, plutôt que celle de l'ombre de l'aperçu.
+export const margeDebord = (cellule, densite, fraction = 0.2) => versLeHaut(Math.ceil(cellule * fraction) + 2, pasDensite(densite))
+
 // Le rangement d'une planche : `cases` sprites de la taille d'une case, puis une bande de ligne et une bande de colonne. Toutes les
 // positions (px CSS) sont des multiples du pas de la densité. Rend les positions des coins de chaque sprite (marge comprise), leur
 // taille en pixels de l'écran et la taille de la planche.
-export function gabaritPlanche({ cellule, densite, cases, colonnes = 10, lignes = 10 }) {
+// `grands` (BS95) : des sprites plus grands qu'une case (les étincelles du Métal : 130 % de large, 220 % de haut) rangés sur une bande
+// en dessous ; `grand` donne leur taille et la place du coin du bloc dans chacun (`ml`, `mt`), `debordGrand` { x, y } leurs débords en
+// fractions de la case.
+export function gabaritPlanche({ cellule, densite, cases, colonnes = 10, lignes = 10, grands = 0, debordGrand = { x: 0.15, y: 0.6 } }) {
   const q = pasDensite(densite)
   const marge = versLeHaut(margeSprite(cellule), q)
   const tailleCase = cellule + 2 * marge
@@ -53,13 +61,29 @@ export function gabaritPlanche({ cellule, densite, cases, colonnes = 10, lignes 
   const bandeLigne = { x: 0, y: rangs * pasCase, lDev: Math.round(largeurBande * densite) }
   const gauche = versLeHaut(Math.max(parRang * pasCase, largeurBande + 1), q)
   const bandeColonne = { x: gauche, y: 0, hDev: Math.round((lignes * cellule + 2 * marge) * densite) }
-  const largeur = gauche + pasCase
-  const hauteur = Math.max(bandeLigne.y + pasCase, lignes * cellule + 2 * marge + 1)
+  let largeur = gauche + pasCase
+  let hauteur = Math.max(bandeLigne.y + pasCase, lignes * cellule + 2 * marge + 1)
+  let grand = null
+  const placesGrands = []
+  if (grands > 0) {
+    const ml = margeDebord(cellule, densite, debordGrand.x)
+    const mt = margeDebord(cellule, densite, debordGrand.y)
+    const l = cellule + 2 * ml
+    const h = cellule + 2 * mt
+    grand = { ml, mt, l, h, lDev: Math.round(l * densite), hDev: Math.round(h * densite) }
+    const pasL = versLeHaut(l + 1, q)
+    const y = versLeHaut(hauteur, q)
+    for (let i = 0; i < grands; i++) placesGrands.push({ x: i * pasL, y })
+    largeur = Math.max(largeur, grands * pasL)
+    hauteur = y + versLeHaut(h + 1, q)
+  }
   return {
     marge,
     margeDev: Math.round(marge * densite),
     caseDev: Math.round(tailleCase * densite),
     cases: positions,
+    grands: placesGrands,
+    grand,
     bandeLigne,
     bandeColonne,
     largeur: Math.ceil(largeur),

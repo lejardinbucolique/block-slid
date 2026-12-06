@@ -5,7 +5,7 @@
 // page, peinture, rastérisation, composition), le nombre de couches et leur mémoire au plus fort (LayerTree), et ce que la pose crée
 // (éléments ajoutés, animations et leurs propriétés, éléments avec will-change ou filter calculés).
 // Usage : RATE=6 node pose-rendu-pose.mjs <dépôt> [styles] [scénarios] [largeur] [hauteur]
-//   scénarios : simple,ligne1,lignes2,lignes4,fin (tous par défaut)  NIVEAU=1  ESSAIS=2  GPU=1 (sans --disable-gpu)  DETAIL=1 (chaque essai)
+//   scénarios : simple,ligne1,lignes2,lignes4,fin (tous par défaut), colonne (BS95 : une colonne qui se complète)  NIVEAU=1  ESSAIS=2  GPU=1 (sans --disable-gpu)  DETAIL=1 (chaque essai)
 //   PISTE=<nom[,nom]> (BS92) : injecte tools/perf/pistes/<nom>.css et <nom>.js après le chargement (un prototype, jamais le jeu par défaut ;
 //   voir pistes/LISEZMOI.md)  CAPTURE=<dossier> : une capture au repos, une pendant l'allumage, une pendant l'effacement (PNG par style et scénario)
 import { spawn } from 'node:child_process'
@@ -75,6 +75,11 @@ function scenario(nom, graine) {
     e = depuisTexte({ ...base, enCours, suivantes: ['barre2.0', 'coin.0', 'carre2.0'] })
     piece = 2; cible = { l: 1, c: 4, h: 1, w: 1 }
     grille = Array.from({ length: 10 }, (_, l) => Array.from({ length: 10 }, (_, c) => mele(l, c)))
+  } else if (nom === 'colonne') {
+    // BS95 : une colonne (la 3) qui se complète : ses six premières cases sont posées, la barre de 4 debout (barre4.1) les rejoint.
+    e = depuisTexte({ ...base, enCours: ['barre4.1', 'bloc.0', 'barre2.0'], suivantes: ['bloc.0', 'barre2.0', 'coin.0'] })
+    piece = 0; cible = { l: 6, c: 3, h: 4, w: 1 }
+    grille = Array.from({ length: 10 }, (_, l) => Array.from({ length: 10 }, (_, c) => (c === 3 ? (l < 6 ? ids[(l * 5 + 2) % 20] : null) : mele(l, c))))
   } else {
     // La ligne 9 a ses six premières cases, la barre de 4 la complète ; `pleines` lignes déjà pleines au-dessus partent avec elle.
     const pleines = { ligne1: 0, lignes2: 1, lignes4: 3 }[nom]
@@ -240,7 +245,7 @@ async function main() {
     }
   })
   await cdp('Page.enable'); await cdp('Runtime.enable'); await cdp('Performance.enable'); await cdp('DOM.enable'); await cdp('LayerTree.enable')
-  await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: 2, mobile: true })
+  await cdp('Emulation.setDeviceMetricsOverride', { width: W, height: H, deviceScaleFactor: Number(process.env.DPR ?? 2), mobile: true })
   await cdp('Emulation.setTouchEmulationEnabled', { enabled: true })
   const RATE = Number(process.env.RATE ?? 6)
   await cdp('Emulation.setCPUThrottlingRate', { rate: RATE })

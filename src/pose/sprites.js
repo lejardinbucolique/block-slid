@@ -10,7 +10,7 @@
 // Une planche ne montre que le repos : les animations y sont coupées. Les effets d'effacement se jouent dans le canvas
 // (src/pose/effets.js, un fichier effet-<style>.js par style), avec ces morceaux.
 
-import { gabaritPlanche, margeBloc } from './canvas-geo.js'
+import { gabaritPlanche, margeBloc, margeDebord } from './canvas-geo.js'
 
 // Les règles qui habillent la grille : celles qui nomment #pose ou une classe de la grille, et les règles universelles. Les autres styles de blocs, block-slid
 // (#plateau) et le style quitté pendant un changement (data-avant) n'ont rien à faire dans la planche.
@@ -34,11 +34,18 @@ const RETOUCHES = `
 #pose .sprite-poussiere::before, #pose .sprite-poussiere::after { display: none !important; }
 #pose .sprite-fissure > i { background: none !important; box-shadow: none !important; outline: none !important; filter: none !important; }
 #pose .sprite-fissure > i::before { display: none !important; }
+#pose .sprite-grains > i, #pose .sprite-etincelles > i { display: none !important; }
 `
 
 // Les morceaux qu'un effet peut demander (effets.js) ; ceux qui ne dépendent pas de la couleur du bloc ne se photographient qu'une fois.
-const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV']
-const MORCEAUX_SANS_COULEUR = ['poussiere', 'fissure', 'fissureV']
+// - fissure, fissureV : le trait qui s'ouvre à l'allumage (::after de la plaque), au ras du bloc (Marbre, Béton) ;
+// - soudure, soudureV : le même élément quand il déborde de la plaque (l'éclair de soudure du Métal), avec de quoi tenir son débord ;
+// - grains : le nuage de poussière du Béton (::after du bloc, teinté de la couleur du bloc) ;
+// - etincelles : les étincelles du Métal (::before du bloc), plus grandes que le bloc : un « grand » sprite, rangé à part.
+export const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'grains', 'etincelles']
+export const MORCEAUX_SANS_COULEUR = ['poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'etincelles']
+const MORCEAUX_DEBORDANTS = ['soudure', 'soudureV']
+const MORCEAUX_GRANDS = ['etincelles']
 
 const imagesEnLigne = new Map() // adresse d'une image du CSS -> son contenu en data:, lu une fois
 async function enLigne(adresse) {
@@ -130,6 +137,10 @@ function htmlSprite(sorte, couleur, x, y, cellule, colonnes, lignes) {
     case 'bloc': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'moitieHaut':
     case 'moitieBas': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-${sorte}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
+    case 'soudure': return htmlSprite('fissure', couleur, x, y, cellule)
+    case 'soudureV': return htmlSprite('fissureV', couleur, x, y, cellule)
+    case 'grains':
+    case 'etincelles': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-${sorte}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'fissure':
     case 'fissureV': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc allume sprite-fissure${sorte === 'fissureV' ? ' v' : ''}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'poussiere': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-poussiere" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
@@ -164,17 +175,28 @@ async function photographier({ doc, style, cellule, densite, couleurs, morceaux,
     if (MORCEAUX_SANS_COULEUR.includes(m)) demandes.push({ cle: m, sorte: m, couleur: couleurs[0] })
     else for (const c of couleurs) demandes.push({ cle: `${m}:${c}`, sorte: m, couleur: c })
   }
-  const g = gabaritPlanche({ cellule, densite, cases: demandes.length, colonnes, lignes })
+  // Les « grands » (plus qu'un bloc) ont leur bande ; les autres tiennent chacun dans une case de la planche.
+  const petits = demandes.filter((d) => !MORCEAUX_GRANDS.includes(d.sorte))
+  const grands = demandes.filter((d) => MORCEAUX_GRANDS.includes(d.sorte))
+  const g = gabaritPlanche({ cellule, densite, cases: petits.length, colonnes, lignes, grands: grands.length })
   const sprites = new Map()
   let html = ''
   // Seule l'ombre de l'aperçu a besoin de toute la marge (son halo) ; les autres sprites de case se découpent plus serré.
   const rogne = Math.round((g.marge - Math.min(g.marge, margeBloc(densite))) * densite)
+  // Un morceau qui déborde de sa plaque (la soudure) garde de quoi tenir son débord, sans toute la marge de l'ombre de l'aperçu.
+  const rogneDebord = Math.round((g.marge - Math.min(g.marge, margeDebord(cellule, densite))) * densite)
   // Les morceaux d'effet tiennent dans leur bloc : découpés au ras, ils coûtent deux fois moins à copier, à chaque image.
-  demandes.forEach((d, i) => {
+  petits.forEach((d, i) => {
     const { x, y } = g.cases[i]
     html += htmlSprite(d.sorte, d.couleur, x + g.marge, y + g.marge, cellule)
-    const r = d.sorte === 'ombre' ? 0 : MORCEAUX.includes(d.sorte) ? g.margeDev : rogne
+    const r = d.sorte === 'ombre' ? 0 : MORCEAUX_DEBORDANTS.includes(d.sorte) ? rogneDebord : MORCEAUX.includes(d.sorte) ? g.margeDev : rogne
     sprites.set(d.cle, { x: Math.round(x * densite) + r, y: Math.round(y * densite) + r, l: g.caseDev - 2 * r, h: g.caseDev - 2 * r, marge: g.margeDev - r })
+  })
+  // Un grand sprite : le bloc au milieu de sa place, `dx` et `dy` (pixels de l'écran) donnent le coin du sprite par rapport à celui du bloc.
+  grands.forEach((d, i) => {
+    const { x, y } = g.grands[i]
+    html += htmlSprite(d.sorte, d.couleur, x + g.grand.ml, y + g.grand.mt, cellule)
+    sprites.set(d.cle, { x: Math.round(x * densite), y: Math.round(y * densite), l: g.grand.lDev, h: g.grand.hDev, marge: 0, dx: -Math.round(g.grand.ml * densite), dy: -Math.round(g.grand.mt * densite) })
   })
   html += htmlSprite('bandeLigne', null, g.bandeLigne.x + g.marge, g.bandeLigne.y + g.marge, cellule)
   sprites.set('bandeLigne', { x: Math.round(g.bandeLigne.x * densite), y: Math.round(g.bandeLigne.y * densite), l: g.bandeLigne.lDev, h: g.caseDev, marge: g.margeDev })
