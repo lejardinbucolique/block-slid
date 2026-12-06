@@ -38,6 +38,8 @@ import {
   couleurPoseGardee,
   retenirCouleurPose,
   retenirTousStylesPose,
+  couchesPose,
+  retenirCouchesPose,
   reservePose,
   garderReservePose,
   partiePoseGardee,
@@ -130,6 +132,9 @@ test('stockage : block-pose range tout sous block-pose.*, jamais chez block-slid
   retenirNiveauPose(4)
   retenirCouleurPose('rose')
   retenirTousStylesPose(true)
+  assert.equal(couchesPose(), true) // BS93 : allumées tant que rien n'est gardé
+  retenirCouchesPose(false)
+  assert.equal(couchesPose(), false)
   garderReservePose({ annuler: 3 })
   garderPartiePose({ grille: [] })
   assert.deepEqual([...pile.keys()].sort(), Object.values(CLES_BLOCK_POSE).sort())

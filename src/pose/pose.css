@@ -1088,3 +1088,8 @@
 @media (prefers-reduced-motion: reduce) {
   #pose, #pose::before, #pose::after, #pose *, #pose *::before, #pose *::after { transition-duration: .01s !important; animation-duration: .01s !important; animation-iteration-count: 1 !important; }
 }
+
+/* BS93 : « Couches graphiques préparées » éteint dans les réglages, aucune promotion de couche déclarée ; le navigateur crée
+   les couches à la demande des animations (piste 4a de BS92). */
+#pose.pose-sans-couches #pose-ombre, #pose.pose-sans-couches #pose-lignes,
+#pose.pose-sans-couches .pose-emplacement .pose-piece, #pose.pose-sans-couches .pose-fantome { will-change: auto; }

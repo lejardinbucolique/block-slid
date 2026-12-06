@@ -1,0 +1,11 @@
+/* BS92, piste 3a : plus de filter animé (brightness). Les éclats de clarté deviennent une opacité ou disparaissent : l'effacement
+   ne demande plus que transform et opacity, que la carte graphique sait animer sans repeindre. */
+@keyframes pose-nouveau { 0% { transform: scale(1.25); } 100% { transform: none; } }
+@keyframes pose-efface {
+  0% { transform: scale(1); }
+  35% { transform: scale(1.12); opacity: 1; }
+  100% { transform: scale(.2); opacity: 0; }
+}
+@keyframes marbre-allume { 50% { transform: none; } }
+@keyframes allume { 50% { transform: scale(1.06); } }
+@keyframes efface { 35% { transform: scale(1.04); } to { opacity: 0; transform: scale(.3); } }

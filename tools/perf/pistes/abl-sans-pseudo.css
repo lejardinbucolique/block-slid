@@ -1,0 +1,2 @@
+/* BS92, diagnostic : le pseudo-élément statique i::before (veines du Marbre, joint-bulles-grain du Béton) n'est pas dessiné. Rendu faux. */
+#pose .pose-bloc > i::before { display: none !important; }

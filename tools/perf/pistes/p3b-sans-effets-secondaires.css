@@ -1,0 +1,7 @@
+/* BS92, piste 3b : un seul calque animé par case. Les éléments décoratifs de l'effacement (fissure du Marbre, soudure et étincelles
+   du Métal, fissure et poussière du Béton, poussière du Marbre) sont retirés ; chaque case ne porte plus que l'animation de sa
+   plaque (<i>, ou ses deux moitiés pour le Marbre). */
+#pose .pose-bloc.allume > i::after { display: none !important; }
+#pose[data-style="metal"] .pose-bloc.efface::before { display: none !important; }
+#pose[data-style="beton"] .pose-bloc.efface::after { display: none !important; }
+#pose[data-style="marbre"] .pose-bloc.efface > i { display: none !important; }

@@ -1,0 +1,3 @@
+/* BS92, diagnostic : tous les blocs en aplat de leur couleur (plancher du coût des textures : ce que coûte un bloc Uni). Rendu faux. */
+#pose .pose-bloc > i { background: var(--couleur) !important; box-shadow: none !important; }
+#pose .pose-bloc > i::before { display: none !important; }

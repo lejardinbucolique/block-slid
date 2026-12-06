@@ -6,10 +6,13 @@
 // (éléments ajoutés, animations et leurs propriétés, éléments avec will-change ou filter calculés).
 // Usage : RATE=6 node pose-rendu-pose.mjs <dépôt> [styles] [scénarios] [largeur] [hauteur]
 //   scénarios : simple,ligne1,lignes2,lignes4,fin (tous par défaut)  NIVEAU=1  ESSAIS=2  GPU=1 (sans --disable-gpu)  DETAIL=1 (chaque essai)
+//   PISTE=<nom[,nom]> (BS92) : injecte tools/perf/pistes/<nom>.css et <nom>.js après le chargement (un prototype, jamais le jeu par défaut ;
+//   voir pistes/LISEZMOI.md)  CAPTURE=<dossier> : une capture au repos, une pendant l'allumage, une pendant l'effacement (PNG par style et scénario)
 import { spawn } from 'node:child_process'
-import { mkdtempSync, readFileSync, existsSync } from 'node:fs'
+import { mkdtempSync, readFileSync, existsSync, mkdirSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
-import { join, extname } from 'node:path'
+import { join, extname, dirname } from 'node:path'
+import { fileURLToPath } from 'node:url'
 import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
@@ -88,10 +91,39 @@ function scenario(nom, graine) {
   return { partie: ex, piece, cible }
 }
 async function charger(partie, style) {
+  await avantPistes(style)
   await cdp('Page.navigate', { url: BASE }); await attendre(300)
   await evalJs(`(() => { localStorage.clear(); localStorage.setItem('appli.jeu', 'block-pose'); localStorage.setItem('block-pose.meilleur', '2000000'); localStorage.setItem('block-pose.style', ${J(style)});
     localStorage.setItem('block-pose.reserve', ${J(J(reserve))}); localStorage.setItem('block-pose.partie', ${J(J(partie))}) })()`)
   await cdp('Page.navigate', { url: BASE }); await attendre(1800)
+  await injecterPistes(style)
+}
+// Les pistes (BS92) : du CSS et du JS posés par-dessus le jeu chargé, jamais dans le jeu. Le JS d'une piste peut lire `window.__piste`
+// (le style, la largeur de la case) et rend une promesse quand il a fini de se mettre en place.
+const DOSSIER_PISTES = join(dirname(fileURLToPath(import.meta.url)), 'pistes')
+const PISTES = (process.env.PISTE ?? '').split(',').filter(Boolean)
+const contexte = (style) => ({ cdp, evalJs, attendre, style, W, H, J, PALETTE, BASE, dossier: DOSSIER_PISTES })
+// Un crochet `avant` (côté Node) d'une piste tourne avant le chargement de la partie mesurée, sur une page à lui : c'est là qu'une piste
+// prépare ce qu'il lui faut (les sprites, par exemple) sans toucher à la partie.
+async function avantPistes(style) {
+  for (const nom of PISTES) {
+    const f = join(DOSSIER_PISTES, `${nom}.mjs`)
+    if (existsSync(f)) { const m = await import(pathToFileURL(f).href); if (m.avant) await m.avant(contexte(style)) }
+  }
+}
+async function injecterPistes(style) {
+  for (const nom of PISTES) {
+    const css = join(DOSSIER_PISTES, `${nom}.css`), js = join(DOSSIER_PISTES, `${nom}.js`), noeud = join(DOSSIER_PISTES, `${nom}.mjs`)
+    if (existsSync(css)) await evalJs(`(() => { const s = document.createElement('style'); s.dataset.piste = ${J(nom)}; s.textContent = ${J(readFileSync(css, 'utf8'))}; document.head.append(s); return 1 })()`)
+    if (existsSync(js)) {
+      await evalJs(`window.__piste = ${J({ style, nom })}`)
+      await evalJs(`(async () => { ${readFileSync(js, 'utf8')} })()`)
+    }
+    // `<nom>.mjs` : un crochet côté Node (il a Chrome sous la main : captures, fichiers), appelé après le CSS et avant le JS de la piste
+    if (existsSync(noeud)) await (await import(pathToFileURL(noeud).href)).default(contexte(style))
+    if (!existsSync(css) && !existsSync(js) && !existsSync(noeud)) throw new Error(`piste inconnue : ${nom}`)
+  }
+  if (PISTES.length) await attendre(400)
 }
 const toucher = (type, x, y) => cdp('Input.dispatchTouchEvent', { type, touchPoints: type === 'touchEnd' ? [] : [{ x, y, id: 1 }] })
 const geom = () => evalJs(`(() => { const g = document.getElementById('pose-grille').getBoundingClientRect(); const cell = parseFloat(getComputedStyle(document.getElementById('pose')).getPropertyValue('--cell'));
@@ -134,6 +166,41 @@ async function essai(style, nom, graine) {
   return { ...r, tache: (m1.TaskDuration - m0.TaskDuration) * 1000, trace: resumeTrace(), avant, pic: picCouches, cases: `${avantPleines}→${apres.pleines}`, main: apres.main }
 }
 
+// Les captures (BS92) : au repos (la pièce tenue au-dessus de la grille), puis l'allumage et l'effacement figés à un instant précis
+// de leurs animations (elles sont mises en pause à currentTime), pour comparer deux versions pixel à pixel.
+async function captures(style, nom) {
+  const dossierSortie = process.env.CAPTURE
+  mkdirSync(dossierSortie, { recursive: true })
+  const { partie, piece, cible } = scenario(nom, 5)
+  const photo = async (suffixe) => {
+    const r = await cdp('Page.captureScreenshot', { format: 'png', clip: { x: 0, y: 0, width: W, height: H, scale: 1 } })
+    writeFileSync(join(dossierSortie, `${style}-${nom}-${suffixe}.png`), Buffer.from(r.data, 'base64'))
+  }
+  // Un chargement par instant : les minuteurs du jeu courent pendant une capture et ne se figent pas.
+  for (const [etat, ms] of [['repos', 0], ['glisse', 0], ['allume', 150], ['efface', 120], ['apres', 0]]) {
+    await charger(partie, style)
+    if (etat === 'repos') { await photo(etat); continue }
+    const gm = await geom(); const de = gm.emp[piece]
+    const vx = gm.g.x + (cible.c + cible.w / 2) * gm.cell, vy = gm.g.y + (cible.l + cible.h) * gm.cell + 1.8 * gm.cell
+    await toucher('touchStart', de.x, de.y); await attendre(150)
+    for (let s = 1; s <= 20; s++) { await toucher('touchMove', de.x + ((vx - de.x) * s) / 20, de.y + ((vy - de.y) * s) / 20); await attendre(8) }
+    await attendre(250)
+    if (etat === 'glisse') { await photo(etat); await toucher('touchEnd'); continue } // relâcher : un doigt resté posé fausse le geste du chargement suivant
+    // Le minuteur qui conclurait l'effacement (260 ms, ou 300 pour Uni) est repoussé de 4 s (l'allumage, lui, se photographie dans ses 320 ms) :
+    // l'étape photographiée reste à l'écran, ses animations figées.
+    const retenu = etat === 'allume' ? '[]' : '[260, 300]'
+    if (etat !== 'apres') await evalJs(`(() => { const st = window.setTimeout.bind(window); const r = ${retenu}; window.setTimeout = (f, d, ...a) => st(f, r.includes(d) ? d + 4000 : d, ...a); return 1 })()`)
+    await toucher('touchEnd')
+    if (etat === 'apres') { await attendre(1500); await photo(etat); continue }
+    // attend la classe, fige les animations à `ms` (plus leur délai), photographie
+    const ok = await evalJs(`(async () => { const sel = '#pose-grille .pose-bloc.${etat}'
+      for (let i = 0; i < 400 && !document.querySelector(sel); i++) await new Promise((r) => setTimeout(r, 5))
+      if (!document.querySelector(sel)) return false
+      for (const a of document.getAnimations()) { try { a.pause(); a.currentTime = ${ms} + (a.effect?.getTiming?.().delay ?? 0) } catch {} } return true })()`)
+    if (ok) { await attendre(150); await photo(etat) } else console.log('pas de classe', etat, 'pour', style, nom, await evalJs(`[...new Set([...document.querySelectorAll('#pose-grille .pose-bloc')].map((b) => b.className))].join(' ; ')`))
+  }
+}
+
 async function main() {
   ws = new WebSocket(await connecter())
   await new Promise((r) => ws.addEventListener('open', r))
@@ -153,6 +220,11 @@ async function main() {
   const RATE = Number(process.env.RATE ?? 6)
   await cdp('Emulation.setCPUThrottlingRate', { rate: RATE })
   const ESSAIS = Number(process.env.ESSAIS ?? 2)
+  if (process.env.CAPTURE) {
+    await cdp('Emulation.setCPUThrottlingRate', { rate: 1 })
+    for (const nom of SCENARIOS) for (const style of STYLES) { await captures(style, nom); console.log('capture', nom, style) }
+    return
+  }
   console.log(`CPU ralenti x${RATE}, niveau ${NIVEAU}, ${W}x${H}, ${ESSAIS} essais ; temps de trace en ms cumulés sur la seconde qui suit le relâchement`)
   for (const nom of SCENARIOS) for (const style of STYLES) {
     const rs = []
@@ -161,9 +233,11 @@ async function main() {
       if (process.env.DETAIL) console.log('   ', style, nom, J(r))
     }
     const pire = rs.reduce((a, b) => (b.max > a.max ? b : a))
+    const med = (k) => rs.map((r) => r[k]).sort((a, b) => a - b)[Math.floor(rs.length / 2)]
+    pire.med = med('max'); pire.medTache = med('tache')
     const t = pire.trace, x = (k) => f1(t[k] ?? 0)
     const props = Object.entries(pire.props).map(([p, n]) => `${p}:${n}`).join(' ')
-    console.log(`${nom.padEnd(7)} ${style.padEnd(7)} image max ${f1(pire.max).padStart(5)} (${pire.plus33} >33, ${pire.plus100} >100)  tâches ${f1(pire.tache).padStart(5)}  style ${x('style')} mise ${x('mise')} prépeint ${x('prepeint')} peint ${x('peint')} raster ${x('raster')} décodage ${x('decode')} couches ${x('couches')} commit ${x('commit')} js ${x('js')}  |  couches ${pire.avant.n}→${pire.pic.n} (dessinent ${pire.avant.dessinent}→${pire.pic.dessinent}), mémoire ${f1(pire.avant.mo)}→${f1(pire.pic.mo)} Mo  |  +${pire.ajoutes} éléments, will-change ${pire.willChange}, ${pire.anims} animations [${props}]  |  cases ${pire.cases}, main ${pire.main}`)
+    console.log(`${nom.padEnd(7)} ${style.padEnd(7)} image max ${f1(pire.max).padStart(5)} méd ${f1(pire.med).padStart(5)} (${pire.plus33} >33, ${pire.plus100} >100)  tâches ${f1(pire.tache).padStart(5)} méd ${f1(pire.medTache).padStart(5)}  style ${x('style')} mise ${x('mise')} prépeint ${x('prepeint')} peint ${x('peint')} raster ${x('raster')} décodage ${x('decode')} couches ${x('couches')} commit ${x('commit')} js ${x('js')}  |  couches ${pire.avant.n}→${pire.pic.n} (dessinent ${pire.avant.dessinent}→${pire.pic.dessinent}), mémoire ${f1(pire.avant.mo)}→${f1(pire.pic.mo)} Mo  |  +${pire.ajoutes} éléments, will-change ${pire.willChange}, ${pire.anims} animations [${props}]  |  cases ${pire.cases}, main ${pire.main}`)
   }
 }
 try { await main() } catch (e) { console.log('ERREUR', e.stack ?? e.message) } finally { try { chrome.kill() } catch {} serveur.close(); process.exit(0) }

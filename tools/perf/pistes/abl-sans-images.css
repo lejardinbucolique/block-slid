@@ -1,0 +1,4 @@
+/* BS92, diagnostic : les images (veines SVG du Marbre, bulles et grain du Béton) retirées de la peinture des blocs. Mesure ce que
+   coûte la rastérisation de ces images, tout le reste étant gardé. Le rendu est faux (pas de veines, pas de grain). */
+#pose[data-style="marbre"] .pose-bloc > i::before { background-image: linear-gradient(160deg, rgba(255, 255, 255, .22) 0, rgba(255, 255, 255, .07) 38%, transparent 40%, transparent 70%, rgba(255, 255, 255, .06)) !important; }
+#pose[data-style="beton"] .pose-bloc > i::before { background-image: none !important; }

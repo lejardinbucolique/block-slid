@@ -1,0 +1,3 @@
+/* BS92, piste 4c : content-visibility sur les cases (la grille est toute visible : l'espoir est seulement que le navigateur
+   isole le style et la peinture de chaque case). */
+#pose .pose-case { content-visibility: auto; contain-intrinsic-size: auto var(--cell) auto var(--cell); }

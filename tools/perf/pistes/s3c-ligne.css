@@ -1,0 +1,9 @@
+/* BS92, piste 3c : à l'effacement, les cases d'une ligne (ou colonne) sont remplacées par un seul calque (s3c-ligne.js) qui tombe et
+   s'estompe d'un bloc ; plus aucune animation par case, ni pseudo-élément. */
+#pose-grille .pose-bloc.cache-ov,
+#pose-grille .pose-bloc.cache-ov > i,
+#pose-grille .pose-bloc.cache-ov::before,
+#pose-grille .pose-bloc.cache-ov::after,
+#pose-grille .pose-bloc.cache-ov > i::before,
+#pose-grille .pose-bloc.cache-ov > i::after { display: none !important; animation: none !important; }
+#pose-grille .ov-ligne { position: absolute; pointer-events: none; z-index: 2; background-repeat: no-repeat; will-change: transform, opacity; }

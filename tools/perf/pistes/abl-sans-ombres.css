@@ -1,0 +1,2 @@
+/* BS92, diagnostic : aucune ombre portée ni intérieure sur les blocs (box-shadow). Mesure leur part dans la peinture. Rendu faux. */
+#pose .pose-bloc > i, #pose .pose-bloc > i::before { box-shadow: none !important; }

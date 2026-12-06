@@ -266,6 +266,7 @@ export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () =>
           const a = animations()
           if (a != null) morceaux.push(`${a} animation${a > 1 ? 's' : ''} en cours`)
           if (dernierTic != null) morceaux.push(`minuteur de ${TIC_MS} ms : plus long écart ${ecartTic} ms`)
+          if (contexte()) morceaux.push(contexte())
           if (resumeFaits(faits)) morceaux.push(resumeFaits(faits))
           noter("trou d'affichage", morceaux.join(', '))
         }
@@ -286,7 +287,7 @@ export function surveillerAffichage({ fenetre, doc, stockage, maintenant = () =>
   try {
     if (Observateur && (Observateur.supportedEntryTypes ?? []).includes('longtask')) {
       new Observateur((liste) => {
-        for (const e of liste.getEntries()) if (e.duration > LONGUE_TACHE_MS) noter('longue tâche', `${Math.round(e.duration)} ms${resumeFaits(faits) ? `, ${resumeFaits(faits)}` : ''}`)
+        for (const e of liste.getEntries()) if (e.duration > LONGUE_TACHE_MS) noter('longue tâche', `${Math.round(e.duration)} ms${contexte() ? `, ${contexte()}` : ''}${resumeFaits(faits) ? `, ${resumeFaits(faits)}` : ''}`)
       }).observe({ type: 'longtask' })
     }
   } catch { /* rien à faire */ }

@@ -67,6 +67,8 @@ import {
   stylePoseGarde,
   retenirStylePose,
   tousStylesPose,
+  couchesPose,
+  retenirCouchesPose,
   retenirTousStylesPose,
   reservePose,
   reservePoseExiste,
@@ -274,6 +276,14 @@ const HTML_RACINE = `
         <p>Les dix styles tout de suite, sans attendre les paliers. Le record et les paliers ne changent pas.</p>
       </div>
 
+      <div class="reglage" id="pose-reglage-couches">
+        <label class="interrupteur" for="pose-couches">
+          <input id="pose-couches" type="checkbox">
+          <span>Couches graphiques préparées</span>
+        </label>
+        <p>Réserve de la mémoire graphique pour un glisser plus fluide. L'éteindre peut alléger les textures lourdes.</p>
+      </div>
+
       <button id="pose-rejouer" class="gros" type="button">Rejouer</button>
     </div>
   </div>
@@ -323,6 +333,16 @@ export async function demarrerJeu() {
 
   let meilleur = meilleurScorePose()
   let tousStyles = tousStylesPose()
+  // BS93 : sans couches préparées, la classe pose-sans-couches retire les will-change de la pose (pose.css).
+  let couches = couchesPose()
+  racine.classList.toggle('pose-sans-couches', !couches)
+  const caseCouches = $('pose-couches')
+  caseCouches.checked = couches
+  caseCouches.addEventListener('change', () => {
+    couches = caseCouches.checked
+    retenirCouchesPose(couches)
+    racine.classList.toggle('pose-sans-couches', !couches)
+  })
   // Le score qui ouvre les styles : le record, ou tout quand « Essayer tous les styles » est allumé.
   const seuilStyles = () => (tousStyles ? Infinity : meilleur)
   let style = styleAutorise(stylePoseGarde(), seuilStyles(), JEU_BLOCK_POSE)
@@ -330,7 +350,7 @@ export async function demarrerJeu() {
   let niveau = niveauPose()
   let etat = partieDepart()
   // Ce que le journal des incidents (BS83) garde de la partie à chaque battement : où elle en était quand la page est morte.
-  dire(() => `block-pose niveau ${etat.niveau}, coup ${etat.coups}, série ${etat.serie}, score ${etat.score}, ${etat.scenario ? 'scénario' : 'sans scénario'}`)
+  dire(() => `block-pose niveau ${etat.niveau}, coup ${etat.coups}, série ${etat.serie}, score ${etat.score}, ${etat.scenario ? 'scénario' : 'sans scénario'}, ${couches ? 'couches préparées' : 'sans couches préparées'}`)
   let visee = null // le bonus « supprimer » ou « tourner » qui attend qu'on touche une pièce
   let glisse = null // la pièce en train d'être tirée
   let tape = null // une pièce tournable touchée qui ne tient pas telle quelle : tape (elle tourne) ou glisser (elle se secoue)

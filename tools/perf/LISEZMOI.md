@@ -24,3 +24,9 @@ Chrome headless sur ce poste (`C:/Program Files/Google/Chrome/Application/chrome
 # Rendu d'une pose (BS91)
 
 - `pose-rendu-pose.mjs <dépôt> [styles] [scénarios] 412 800` : vrai geste au doigt, puis la seconde qui suit le relâchement, pour les scénarios `simple` (pose sans effacement), `ligne1`, `lignes2`, `lignes4` (une, deux, quatre lignes effacées) et `fin` (dernière pièce de la main : la future main arrive). Par style : la plus longue image, les temps de trace (style, mise en page, prépeinture, peinture, rastérisation, décodage, couches, commit, JS), les couches et leur mémoire avant la pose et au plus fort (`LayerTree`), les éléments ajoutés, les éléments avec `will-change`, et les animations créées regroupées par propriétés animées. `NIVEAU=1`, `ESSAIS=2` (le pire essai est rapporté), `DETAIL=1`, `GPU=1`.
+
+# Alléger le dessin des textures (BS92)
+
+`pose-rendu-pose.mjs` essaie des prototypes sans toucher au jeu : `PISTE=<nom[,nom]>` pose par-dessus la page chargée `pistes/<nom>.css` (une feuille de style), `pistes/<nom>.js` (du JS de page) et `pistes/<nom>.mjs` (un crochet côté Node : `avant` tourne sur une page à part avant la partie mesurée, `default` après le chargement). Plusieurs pistes se combinent dans l'ordre donné. `CAPTURE=<dossier>` photographie au lieu de mesurer : le repos, le glisser, l'allumage et l'effacement figés à un instant précis de leurs animations, puis la fin du coup ; `python diff-captures.py <avant> <après>` compare au pixel. Le résultat rapporte aussi la médiane des essais (`méd`) à côté du pire.
+
+Les pistes, voir `pistes/LISEZMOI.md`.

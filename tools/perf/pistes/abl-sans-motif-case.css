@@ -1,0 +1,2 @@
+/* BS92, diagnostic : les cases vides sans leur motif (le fond du décor reste). Mesure ce que coûtent les cent cases à fond d'image. */
+#pose { --pose-motif-case: none !important; }

@@ -1,0 +1,3 @@
+/* BS92, piste 4a : aucune promotion de couche déclarée (will-change). Le navigateur ne garde plus à l'avance les couches de
+   l'ombre, des bandes, des pièces de la main et de la pièce tirée ; il les crée à la demande des animations. */
+#pose-ombre, #pose-lignes, #pose .pose-emplacement .pose-piece, #pose .pose-fantome { will-change: auto !important; }

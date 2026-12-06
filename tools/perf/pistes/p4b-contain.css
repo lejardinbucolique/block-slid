@@ -1,0 +1,4 @@
+/* BS92, piste 4b : contain sur la grille et ses cases. `layout style` seulement : `paint` couperait les étincelles et les éclats
+   qui débordent d'une case à l'effacement. */
+#pose-grille { contain: layout style; }
+#pose .pose-case { contain: layout style; }

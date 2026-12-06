@@ -26,6 +26,7 @@ export const CLES_BLOCK_POSE = Object.freeze({
   reserve: 'block-pose.reserve',
   couleur: 'block-pose.couleur',
   tousStyles: 'block-pose.tous-styles',
+  couches: 'block-pose.couches',
 })
 
 function lire(cle) {
@@ -116,6 +117,10 @@ export const retenirStylePose = (id) => ecrire(CLES_BLOCK_POSE.style, id)
 // défaut pour garder le déblocage au score ; le record et les paliers n'en sont pas touchés.
 export const tousStylesPose = () => lire(CLES_BLOCK_POSE.tousStyles) === '1'
 export const retenirTousStylesPose = (actif) => ecrire(CLES_BLOCK_POSE.tousStyles, actif ? '1' : '0')
+
+// Couches graphiques préparées (BS93) : les will-change de la pose, allumées par défaut ; éteintes pour comparer sur le téléphone.
+export const couchesPose = () => lire(CLES_BLOCK_POSE.couches) !== '0'
+export const retenirCouchesPose = (actif) => ecrire(CLES_BLOCK_POSE.couches, actif ? '1' : '0')
 
 // Le niveau de 1 à 10, réglé par le joueur ; 1 tant qu'il n'y a rien de lisible.
 export const niveauPose = () => entier(lire(CLES_BLOCK_POSE.niveau), NIVEAU_POSE_MIN, NIVEAU_POSE_MIN, NIVEAU_POSE_MAX)

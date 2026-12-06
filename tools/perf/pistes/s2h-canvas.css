@@ -1,0 +1,7 @@
+/* BS92, piste 2 (variante hybride) : la grille se dessine dans un canvas (s2-canvas.js). Les cases du DOM restent pour la mise en page, les classes et les
+   gestes, mais leurs blocs ne portent plus aucune texture : le canvas les dessine, ainsi que le fond des cases vides. */
+#pose-grille .pose-bloc:not(.efface):not(.allume) > i,
+#pose-grille .pose-bloc:not(.efface):not(.allume)::before,
+#pose-grille .pose-bloc:not(.efface):not(.allume)::after { display: none !important; }
+#pose-grille .pose-case { background: none !important; }
+#pose-grille > canvas.cv-grille { position: absolute; left: 0; top: 0; pointer-events: none; z-index: 0; }
