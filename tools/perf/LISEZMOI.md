@@ -30,3 +30,7 @@ Chrome headless sur ce poste (`C:/Program Files/Google/Chrome/Application/chrome
 `pose-rendu-pose.mjs` essaie des prototypes sans toucher au jeu : `PISTE=<nom[,nom]>` pose par-dessus la page chargée `pistes/<nom>.css` (une feuille de style), `pistes/<nom>.js` (du JS de page) et `pistes/<nom>.mjs` (un crochet côté Node : `avant` tourne sur une page à part avant la partie mesurée, `default` après le chargement). Plusieurs pistes se combinent dans l'ordre donné. `CAPTURE=<dossier>` photographie au lieu de mesurer : le repos, le glisser, l'allumage et l'effacement figés à un instant précis de leurs animations, puis la fin du coup ; `python diff-captures.py <avant> <après>` compare au pixel. Le résultat rapporte aussi la médiane des essais (`méd`) à côté du pire.
 
 Les pistes, voir `pistes/LISEZMOI.md`.
+
+# Grille dessinée (BS94)
+
+`pose-rendu-pose.mjs` : `GRILLE=1` allume la case « Grille dessinée d'un seul bloc » (la grille peinte dans un canvas) et attend que sa planche de sprites soit à l'écran avant de mesurer. Avec `CAPTURE`, `INSTANTS="allume:60,160;efface:40,100"` photographie ces instants-là en temps réel (une case qui attend son délai n'a pas encore commencé), dans les deux modes : l'animation CSS figée à cet instant, ou l'horloge du canvas figée au même instant après le début de l'étape (le canvas des effets porte `data-etape` et `data-debut`). `python diff-captures.py <dom> <grille>` compare.

@@ -62,6 +62,8 @@ const ids = PALETTE.map((c) => c.id)
 const reserve = { supprimer: 3, tourner: 3, changer: 3, annuler: 3 }
 const defi = { points: 99999, coups: 8, scoreDebut: 0, coupsFaits: 0 }
 const NIVEAU = Number(process.env.NIVEAU ?? 1)
+// GRILLE=1 (BS94) : la case « Grille dessinée d'un seul bloc » allumée, la grille peinte dans son canvas.
+const GRILLE = process.env.GRILLE
 // Le haut de la grille (lignes 0 à 4) vide, un milieu de partie mêlé et sans ligne pleine (lignes 5 à 9).
 const mele = (l, c) => (l < 5 || (l + c * 2) % 5 === 0 ? null : ids[(l * 3 + c) % 20])
 // Chaque scénario : la partie, l'index de la pièce de la main à poser, et la case visée (ligne, colonne du coin haut gauche, taille).
@@ -94,8 +96,11 @@ async function charger(partie, style) {
   await avantPistes(style)
   await cdp('Page.navigate', { url: BASE }); await attendre(300)
   await evalJs(`(() => { localStorage.clear(); localStorage.setItem('appli.jeu', 'block-pose'); localStorage.setItem('block-pose.meilleur', '2000000'); localStorage.setItem('block-pose.style', ${J(style)});
-    localStorage.setItem('block-pose.reserve', ${J(J(reserve))}); localStorage.setItem('block-pose.partie', ${J(J(partie))}) })()`)
+    localStorage.setItem('block-pose.reserve', ${J(J(reserve))}); localStorage.setItem('block-pose.partie', ${J(J(partie))});
+    if (${J(Boolean(GRILLE))}) localStorage.setItem('block-pose.grille-dessinee', '1') })()`)
   await cdp('Page.navigate', { url: BASE }); await attendre(1800)
+  // La grille dessinée (BS94) : la planche des sprites se photographie au chargement ; la mesure attend qu'elle soit à l'écran.
+  if (GRILLE && !(await evalJs(`(async () => { for (let i = 0; i < 300 && !document.querySelector('#pose.grille-dessinee'); i++) await new Promise((r) => setTimeout(r, 20)); return Boolean(document.querySelector('#pose.grille-dessinee')) })()`))) throw new Error(`grille dessinée pas prête (${style})`)
   await injecterPistes(style)
 }
 // Les pistes (BS92) : du CSS et du JS posés par-dessus le jeu chargé, jamais dans le jeu. Le JS d'une piste peut lire `window.__piste`
@@ -161,6 +166,11 @@ async function essai(style, nom, graine) {
   await toucher('touchEnd'); await attendre(1000)
   const r = await lire(); const m1 = await metriques()
   const fini = new Promise((res) => { globalThis.__fin = res }); await cdp('Tracing.end'); await fini
+  // LONGS=1 (BS94) : les dix événements de trace les plus longs de la seconde mesurée, pour savoir ce qui fait une image longue.
+  if (process.env.LONGS) { const cs = evenements.filter((e) => e.ph === 'X' && e.name === 'Commit').map((e) => f1(e.dur / 1000)); console.log('     commits :', cs.join(' ')) }
+  if (process.env.LONGS) { const c = evenements.filter((e) => e.ph === 'X' && e.name === 'Commit').sort((a, b) => b.dur - a.dur)[0]
+    if (c) console.log('     dans le commit le plus long :', evenements.filter((e) => e.ph === 'X' && e.ts >= c.ts && e.ts + e.dur <= c.ts + c.dur && e.dur > 1000 && e !== c).map((e) => `${e.tid === c.tid ? "" : "[autre] "}${e.name} ${f1(e.dur / 1000)}`).join(" | ")) }
+  if (process.env.LONGS) console.log('    ', evenements.filter((e) => e.ph === 'X' && e.dur > 5000).sort((a, b) => b.dur - a.dur).slice(0, 10).map((e) => `${e.name} ${f1(e.dur / 1000)}`).join(' | '))
   const apres = await evalJs(`(() => { const e = JSON.parse(localStorage.getItem('block-pose.partie')); return { pleines: e.grille.flat().filter((x) => x).length, main: e.enCours.map((x) => x?.id ?? '-').join(',') } })()`)
   const avantPleines = partie.grille.flat().filter((x) => x).length
   return { ...r, tache: (m1.TaskDuration - m0.TaskDuration) * 1000, trace: resumeTrace(), avant, pic: picCouches, cases: `${avantPleines}→${apres.pleines}`, main: apres.main }
@@ -177,7 +187,12 @@ async function captures(style, nom) {
     writeFileSync(join(dossierSortie, `${style}-${nom}-${suffixe}.png`), Buffer.from(r.data, 'base64'))
   }
   // Un chargement par instant : les minuteurs du jeu courent pendant une capture et ne se figent pas.
-  for (const [etat, ms] of [['repos', 0], ['glisse', 0], ['allume', 150], ['efface', 120], ['apres', 0]]) {
+  // INSTANTS (BS94) : d'autres instants, « allume:40,160;efface:30,120 », pris en temps réel (une case qui attend son délai
+  // n'a pas commencé), pour comparer image par image l'animation CSS et celle de la grille dessinée.
+  const instants = process.env.INSTANTS
+    ? process.env.INSTANTS.split(';').flatMap((x) => { const [e, l] = x.split(':'); return l.split(',').map((ms) => [e, Number(ms)]) })
+    : [['repos', 0], ['glisse', 0], ['allume', 150], ['efface', 120], ['apres', 0]]
+  for (const [etat, ms] of instants) {
     await charger(partie, style)
     if (etat === 'repos') { await photo(etat); continue }
     const gm = await geom(); const de = gm.emp[piece]
@@ -192,12 +207,22 @@ async function captures(style, nom) {
     if (etat !== 'apres') await evalJs(`(() => { const st = window.setTimeout.bind(window); const r = ${retenu}; window.setTimeout = (f, d, ...a) => st(f, r.includes(d) ? d + 4000 : d, ...a); return 1 })()`)
     await toucher('touchEnd')
     if (etat === 'apres') { await attendre(1500); await photo(etat); continue }
+    // Grille dessinée (BS94) : l'étape se lit sur le canvas des effets ; son horloge (performance.now) est figée à `ms` après le
+    // début de l'étape, le canvas redessine cet instant-là.
+    if (GRILLE) {
+      const ok = await evalJs(`(async () => { const sel = 'canvas.pose-dessin-effets[data-etape="${etat}"]'
+        for (let i = 0; i < 400 && !document.querySelector(sel); i++) await new Promise((r) => setTimeout(r, 5))
+        const cv = document.querySelector(sel); if (!cv) return false
+        const fige = Number(cv.dataset.debut) + ${ms}; performance.now = () => fige; return true })()`)
+      if (ok) { await attendre(250); await photo(process.env.INSTANTS ? `${etat}-${ms}` : etat) } else console.log("pas d'étape", etat, 'pour', style, nom)
+      continue
+    }
     // attend la classe, fige les animations à `ms` (plus leur délai), photographie
     const ok = await evalJs(`(async () => { const sel = '#pose-grille .pose-bloc.${etat}'
       for (let i = 0; i < 400 && !document.querySelector(sel); i++) await new Promise((r) => setTimeout(r, 5))
       if (!document.querySelector(sel)) return false
-      for (const a of document.getAnimations()) { try { a.pause(); a.currentTime = ${ms} + (a.effect?.getTiming?.().delay ?? 0) } catch {} } return true })()`)
-    if (ok) { await attendre(150); await photo(etat) } else console.log('pas de classe', etat, 'pour', style, nom, await evalJs(`[...new Set([...document.querySelectorAll('#pose-grille .pose-bloc')].map((b) => b.className))].join(' ; ')`))
+      for (const a of document.getAnimations()) { try { a.pause(); a.currentTime = ${ms} + (${J(Boolean(process.env.INSTANTS))} ? 0 : (a.effect?.getTiming?.().delay ?? 0)) } catch {} } return true })()`)
+    if (ok) { await attendre(150); await photo(process.env.INSTANTS ? `${etat}-${ms}` : etat) } else console.log('pas de classe', etat, 'pour', style, nom, await evalJs(`[...new Set([...document.querySelectorAll('#pose-grille .pose-bloc')].map((b) => b.className))].join(' ; ')`))
   }
 }
 

@@ -55,6 +55,7 @@ import {
   texteDefi,
 } from './index.js'
 import { creerFond } from './fond.js'
+import { creerGrilleDessinee } from './grille-dessinee.js'
 import { JEU_BLOCK_POSE, JEUX } from '../jeux.js'
 import {
   NIVEAUX_VIBRATION,
@@ -70,6 +71,8 @@ import {
   couchesPose,
   retenirCouchesPose,
   retenirTousStylesPose,
+  grilleDessineePose,
+  retenirGrilleDessineePose,
   reservePose,
   reservePoseExiste,
   garderReservePose,
@@ -276,6 +279,14 @@ const HTML_RACINE = `
         <p>Les dix styles tout de suite, sans attendre les paliers. Le record et les paliers ne changent pas.</p>
       </div>
 
+      <div class="reglage" id="pose-reglage-grille-dessinee">
+        <label class="interrupteur" for="pose-grille-dessinee">
+          <input id="pose-grille-dessinee" type="checkbox">
+          <span>Grille dessinée d'un seul bloc (essai)</span>
+        </label>
+        <p>La grille peinte d'un seul tenant, pour des effacements plus fluides. Le Marbre a son effet ; les autres styles s'effacent simplement, en attendant le leur.</p>
+      </div>
+
       <div class="reglage" id="pose-reglage-couches">
         <label class="interrupteur" for="pose-couches">
           <input id="pose-couches" type="checkbox">
@@ -348,9 +359,12 @@ export async function demarrerJeu() {
   let style = styleAutorise(stylePoseGarde(), seuilStyles(), JEU_BLOCK_POSE)
   let vibration = niveauVibration()
   let niveau = niveauPose()
+  let grilleDessinee = grilleDessineePose()
+  let dessin = null // la grille dessinée (BS94), créée avec les cases
+  let dureePlanche = null
   let etat = partieDepart()
   // Ce que le journal des incidents (BS83) garde de la partie à chaque battement : où elle en était quand la page est morte.
-  dire(() => `block-pose niveau ${etat.niveau}, coup ${etat.coups}, série ${etat.serie}, score ${etat.score}, ${etat.scenario ? 'scénario' : 'sans scénario'}, ${couches ? 'couches préparées' : 'sans couches préparées'}`)
+  dire(() => `block-pose niveau ${etat.niveau}, coup ${etat.coups}, série ${etat.serie}, score ${etat.score}, ${etat.scenario ? 'scénario' : 'sans scénario'}, ${couches ? 'couches préparées' : 'sans couches préparées'}, ${texteGrille()}`)
   let visee = null // le bonus « supprimer » ou « tourner » qui attend qu'on touche une pièce
   let glisse = null // la pièce en train d'être tirée
   let tape = null // une pièce tournable touchée qui ne tient pas telle quelle : tape (elle tourne) ou glisser (elle se secoue)
@@ -463,12 +477,33 @@ export async function demarrerJeu() {
       bandes.set(`${sorte}${i}`, el)
     }
   }
+  // La grille dessinée d'un seul bloc (BS94, essai) : allumée et prête, elle peint la grille, les bandes, l'ombre et les effets
+  // dans ses canvas, et les fonctions de dessin ci-dessous lui passent la main ; sinon tout se dessine dans le DOM, comme avant.
+  dessin = creerGrilleDessinee({
+    racine,
+    grilleEl,
+    coucheEl: lignesEl,
+    couleurs: [...PALETTE.map((c) => c.valeur), couleurDe(null)],
+    lignes: REGLAGES.lignes,
+    colonnes: REGLAGES.colonnes,
+    surPret: (p) => { dureePlanche = p.duree },
+    surErreur: (e) => {
+      try { noterIncident(window.localStorage, 'grille dessinée', `planche du style ${style} impossible : ${e?.message ?? e}`) } catch { /* rien à faire */ }
+    },
+  })
+  const dessine = () => dessin.actif()
+
   function masquerBandes() {
+    dessin.bandes([], [])
     for (const cle of bandesMontrees) bandes.get(cle).hidden = true
     bandesMontrees = new Set()
   }
   // Ne touche qu'aux bandes qui changent : d'une place à l'autre, la plupart restent comme elles sont.
   function montrerBandes(lignes, colonnes) {
+    if (dessine()) {
+      dessin.bandes(lignes, colonnes)
+      return
+    }
     const voulues = new Set([...lignes.map((l) => `l${l}`), ...colonnes.map((k) => `c${k}`)])
     for (const cle of bandesMontrees) if (!voulues.has(cle)) bandes.get(cle).hidden = true
     for (const cle of voulues) {
@@ -539,6 +574,7 @@ export async function demarrerJeu() {
     fixer('--largeur-grille', `${cellule * REGLAGES.colonnes}px`)
     fixer('--lignes', String(REGLAGES.lignes))
     fixer('--cols', String(REGLAGES.colonnes)) // les textures étalent leur animation sur une ligne de cette longueur
+    dessin.regler({ style, cellule })
   }
 
   // --- Dessin ---------------------------------------------------------------------------
@@ -567,6 +603,7 @@ export async function demarrerJeu() {
         else if (el.dataset.reste !== undefined) delete el.dataset.reste
       }
     }
+    dessin.grille(grille.map((r) => r.map((v) => (v === null ? null : couleurDe(v)))))
   }
 
   function dessinerScore(score = etat.score) {
@@ -771,19 +808,25 @@ export async function demarrerJeu() {
   }
 
   function preparerOmbreDuGlisse() {
-    if (!glisse || glisse.ombrePrete) return
+    if (!glisse || glisse.ombrePrete || dessine()) return
     glisse.ombrePrete = true
     preparerOmbre(glisse.enMain)
   }
 
   function effacerApercu() {
     masquerBandes()
+    dessin.ombre(null)
     ombreEl.classList.remove('montre')
   }
 
   function montrerApercu(apercu, enMain) {
     if (!apercu?.valide) {
       effacerApercu()
+      return
+    }
+    if (dessine()) {
+      dessin.ombre(apercu.cases.map((c, i) => ({ ligne: c.ligne, col: c.col, couleur: couleurDe(enMain.couleurs?.[i] ?? enMain.couleur) })))
+      dessin.bandes(apercu.lignes, apercu.colonnes)
       return
     }
     // Le doigt est entré sur la grille avant que l'ombre soit prête : elle se prépare tout de suite.
@@ -1094,6 +1137,10 @@ export async function demarrerJeu() {
   // `duree` (ms), la durée de l'étape que les textures lisent dans --duree, se pose sur ces seuls
   // blocs : posée sur la racine, elle faisait recalculer le style de tout l'écran (BS53).
   function marquerEffacement(coup, genre, duree) {
+    if (dessine()) {
+      dessin.marquer(sensEffacement(coup), genre, duree ?? DUREE_EFFACE_MS)
+      return
+    }
     for (const m of sensEffacement(coup)) {
       const { bloc } = laCase(m.ligne, m.col)
       bloc.style.setProperty('--col', String(m.position))
@@ -1114,6 +1161,10 @@ export async function demarrerJeu() {
   }
 
   function pop(posees) {
+    if (dessine()) {
+      dessin.pop(posees)
+      return
+    }
     for (const c of posees) {
       const { el } = laCase(c.ligne, c.col)
       el.classList.add('nouveau')
@@ -1444,6 +1495,7 @@ export async function demarrerJeu() {
       ? 'Tous les styles sont ouverts pour essai.'
       : resumeStyles(meilleur, JEU_BLOCK_POSE)
     $('pose-tous-styles').checked = tousStyles
+    caseGrille.checked = grilleDessinee
   }
 
   // Éteint, un style que le record n'ouvre pas retombe sur uni, comme un record effacé.
@@ -1460,6 +1512,20 @@ export async function demarrerJeu() {
     }
     afficherStyles()
   })
+
+  // La grille dessinée d'un seul bloc (BS94, essai) : appliquée tout de suite, gardée d'une partie à l'autre.
+  const caseGrille = $('pose-grille-dessinee')
+  caseGrille.addEventListener('change', () => {
+    grilleDessinee = caseGrille.checked
+    retenirGrilleDessineePose(grilleDessinee)
+    dessin.activer(grilleDessinee)
+  })
+  // Ce que le journal des incidents en dit, à côté de la partie : les relevés du téléphone disent dans quel mode ils ont été pris.
+  function texteGrille() {
+    if (!grilleDessinee) return 'grille en éléments'
+    if (!dessin?.actif()) return 'grille dessinée en attente'
+    return dureePlanche === null ? 'grille dessinée' : `grille dessinée (planche ${dureePlanche} ms)`
+  }
 
   choixStyle.addEventListener('change', () => {
     const avant = style
@@ -1482,6 +1548,7 @@ export async function demarrerJeu() {
     void racine.offsetWidth
     racine.dataset.avant = avant
     racine.dataset.style = apres
+    dessin.regler({ style: apres, cellule })
     minuteurDecor = setTimeout(() => {
       racine.classList.remove('decor-change')
       delete racine.dataset.avant
@@ -1541,6 +1608,7 @@ export async function demarrerJeu() {
   majCouleurNavigateur()
   mesurer()
   dessinerTout()
+  dessin.activer(grilleDessinee)
   garder() // une partie neuve est gardée dès son premier état affiché
   if (etat.choix > 0) ouvrirChoixPlusTard()
   verifierFin()

@@ -38,6 +38,8 @@ import {
   couleurPoseGardee,
   retenirCouleurPose,
   retenirTousStylesPose,
+  grilleDessineePose,
+  retenirGrilleDessineePose,
   couchesPose,
   retenirCouchesPose,
   reservePose,
@@ -132,6 +134,9 @@ test('stockage : block-pose range tout sous block-pose.*, jamais chez block-slid
   retenirNiveauPose(4)
   retenirCouleurPose('rose')
   retenirTousStylesPose(true)
+  assert.equal(grilleDessineePose(), false) // BS94 : éteinte tant que rien n'est gardé
+  retenirGrilleDessineePose(true)
+  assert.equal(grilleDessineePose(), true)
   assert.equal(couchesPose(), true) // BS93 : allumées tant que rien n'est gardé
   retenirCouchesPose(false)
   assert.equal(couchesPose(), false)
