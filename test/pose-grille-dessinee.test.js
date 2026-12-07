@@ -15,7 +15,7 @@ import { laine, RANGS, MAILLES, BALAYAGE, ETALEMENT, VIE } from '../src/pose/eff
 import { bois, ECHARDES_EN_PLUS } from '../src/pose/effet-bois.js'
 import { bonbon, GOUTTES_EN_PLUS } from '../src/pose/effet-bonbon.js'
 import { papier, BOUTS_EN_PLUS } from '../src/pose/effet-papier.js'
-import { verre, ECLATS_EN_PLUS, ROTATION_ECLATS } from '../src/pose/effet-verre.js'
+import { verre, ECLATS_MIN, ECLATS_MAX, ESQUILLES, SCINTILLEMENTS, ROTATION_ECLATS } from '../src/pose/effet-verre.js'
 import { neon, ETINCELLES_EN_PLUS as ETINCELLES_NEON } from '../src/pose/effet-neon.js'
 import { gemme, ETINCELLES_EN_PLUS as ETINCELLES_GEMME, ROTATION_PIERRE } from '../src/pose/effet-gemme.js'
 import { uni, PAILLETTES_EN_PLUS } from '../src/pose/effet-uni.js'
@@ -205,13 +205,13 @@ test('effets : chaque effet dessine pendant sa durée, puis s\'arrête ; l\'alph
         const duree = genre === 'allume' ? 320 : 260
         const pendant = caseEffet(effet, duree * 0.4, duree, { genre, vertical })
         assert.equal(pendant.encore, true, `${effet.nom} ${genre} encore à 40 %`)
-        assert.ok(pendant.appels.some(([k]) => k === 'drawImage'), `${effet.nom} ${genre} dessine`)
+        assert.ok(pendant.appels.some(([k]) => k === 'drawImage' || k === 'fill'), `${effet.nom} ${genre} dessine`)
         assert.equal(pendant.ctx.globalAlpha, 1)
         assert.equal(pendant.ctx.globalCompositeOperation, 'source-over')
         const apres = caseEffet(effet, duree * 3, duree, { genre, vertical })
         assert.equal(apres.encore, false, `${effet.nom} ${genre} fini`)
         // une fois effacée, la case ne montre plus rien ; allumée, elle reste (bloc et fissure)
-        if (genre === 'efface') assert.ok(!apres.appels.some(([k]) => k === 'drawImage'), `${effet.nom} efface : plus rien`)
+        if (genre === 'efface') assert.ok(!apres.appels.some(([k]) => k === 'drawImage' || k === 'fill'), `${effet.nom} efface : plus rien`)
         else assert.ok(apres.appels.some(([k]) => k === 'drawImage'))
       }
     }
@@ -401,7 +401,7 @@ function contexteAlpha() {
 }
 const spriteBidon = () => ({ x: 0, y: 0, l: 100, h: 100, marge: 12 })
 
-test('Verre : la bande de lumière attend le délai de sa case et se coupe à la dalle, les trois éclats tombent après 10 % du temps', () => {
+test('Verre : la bande de lumière attend le délai de sa case et se coupe à la dalle, la dalle éclate en 8 à 15 éclats après l\'impact (BS100)', () => {
   const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
   // case 8 : délai 8/10 × 320 × .4 = 102 ms ; la colonne a la bande verticale
   assert.equal(nom(caseEffet(verre, 100, 320, { genre: 'allume', position: 8 }), 'eclat'), 0)
@@ -413,30 +413,39 @@ test('Verre : la bande de lumière attend le délai de sa case et se coupe à la
   const marche = (t, vertical) => caseEffet(verre, t, 320, { genre: 'allume', position: 0, vertical }).appels.find(([k]) => k === 'translate')?.[vertical ? 2 : 1]
   assert.ok(marche(100, false) < marche(200, false) && marche(200, false) < marche(300, false))
   assert.ok(marche(100, true) < marche(200, true) && marche(200, true) < marche(300, true))
-  // l'effacement : B, A, C dans l'ordre des couches du DOM ; rien ne bouge avant 10 %, puis chaque éclat tourne de son côté
-  const ordre = caseEffet(verre, 20, 260).appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
-  assert.deepEqual(ordre, ['eclatB:#c33', 'eclatA:#c33', 'eclatC:#c33'])
-  const angles = (r) => r.appels.filter(([k]) => k === 'transform').map(([, a, b]) => (Math.atan2(b, a) * 180) / Math.PI)
-  assert.ok(angles(caseEffet(verre, 20, 260)).every((a) => Math.abs(a) < 1e-9), 'immobiles avant 10 %')
-  const apres = angles(caseEffet(verre, 200, 260))
-  assert.equal(apres.length, 3)
-  // les éclats ne tournent que si ROTATION_ECLATS le veut (0 : le canvas les déplace seulement, pour le coût) ; B tourne dans le sens horaire, A et C à l'inverse
-  if (ROTATION_ECLATS) assert.ok(apres[0] > 0 && apres[1] < 0 && apres[2] < 0, `sens : ${apres}`)
-  else assert.ok(apres.every((a) => a === 0), `sans rotation : ${apres}`)
-  const decalages = caseEffet(verre, 200, 260).appels.filter(([k]) => k === 'transform').map(([, , , , , e, f]) => [e, f])
-  assert.ok(decalages.every(([e, f]) => Math.hypot(e, f) > 0), 'chaque éclat est déplacé')
-  // les esquilles en plus : un triangle chacune, d'un seul tracé, toujours pareilles, éteintes avant la fin
-  const triangles = (r) => r.appels.filter(([k]) => k === 'closePath').length
-  assert.equal(triangles(caseEffet(verre, 120, 260)), ECLATS_EN_PLUS)
-  assert.equal(triangles(caseEffet(verre, 20, 260)), 0)
-  assert.equal(triangles(caseEffet(verre, 255, 260)), 0)
-  assert.deepEqual(caseEffet(verre, 120, 260).appels, caseEffet(verre, 120, 260).appels)
-  // l'éclair des cassures : seulement au début de la chute (quatre traits sur trois lignes)
-  const traits = (r) => r.appels.filter(([k]) => k === 'lineTo').length
-  assert.equal(traits(caseEffet(verre, 40, 260)), 4 + 2 * ECLATS_EN_PLUS)
-  assert.equal(traits(caseEffet(verre, 120, 260)), 2 * ECLATS_EN_PLUS)
+  // l'effacement (BS100) : la dalle entière tant que dure l'impact (12 %), puis elle éclate en 8 à 15 éclats tracés
+  const tracesDe = (r, k) => r.appels.filter(([n]) => n === k).length
+  const sprites = (r) => r.appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
+  assert.deepEqual(sprites(caseEffet(verre, 20, 260)), ['bloc:#c33'], 'impact : la dalle entière')
+  assert.ok(tracesDe(caseEffet(verre, 20, 260), 'arc') === 1, 'l’éclair de l’impact')
+  assert.ok(caseEffet(verre, 30, 260).appels.some(([k]) => k === 'stroke'), 'l’étoile de fêlures')
+  assert.deepEqual(sprites(caseEffet(verre, 200, 260)), [], 'plus de dalle une fois éclatée')
+  // les éclats : un polygone fermé chacun, et son reflet (un triangle fermé aussi), plus les esquilles d'un seul tracé : de 8 à 15 éclats selon la case
+  const nombres = new Set()
+  for (let ligne = 0; ligne < 10; ligne++) {
+    for (let col = 0; col < 10; col++) {
+      const eclats = (tracesDe(caseEffet(verre, 110, 260, { ligne, col }), 'closePath') - ESQUILLES) / 2
+      assert.ok(Number.isInteger(eclats) && eclats >= ECLATS_MIN - 4 && eclats <= ECLATS_MAX, `éclats d'une case : ${eclats}`)
+      nombres.add(eclats)
+    }
+  }
+  assert.ok(nombres.size >= 4, `le nombre d'éclats varie d'une case à l'autre : ${[...nombres]}`)
+  // une cassure différente pour chaque case et chaque coup, la même d'une image à l'autre
+  const trace = (extra, t = 90) => JSON.stringify(caseEffet(verre, t, 260, extra).appels.filter(([k]) => k === 'moveTo'))
+  assert.equal(trace({ ligne: 3, col: 4, graine: 5 }), trace({ ligne: 3, col: 4, graine: 5 }))
+  assert.notEqual(trace({ ligne: 3, col: 4, graine: 5 }), trace({ ligne: 3, col: 5, graine: 5 }), 'une autre case')
+  assert.notEqual(trace({ ligne: 3, col: 4, graine: 5 }), trace({ ligne: 3, col: 4, graine: 6 }), 'un autre coup')
+  // les éclats partent, tournent (si ROTATION_ECLATS le veut) et s'éloignent de l'impact : les sommets bougent d'une image à l'autre
+  const sommets = (t) => caseEffet(verre, t, 260, { ligne: 2, col: 2, graine: 1 }).appels.filter(([k]) => k === 'lineTo' || k === 'moveTo')
+  assert.notDeepEqual(sommets(80), sommets(140))
+  assert.ok(ROTATION_ECLATS === 0 || ROTATION_ECLATS === 1)
+  // les scintillements : au plus SCINTILLEMENTS étoiles à quatre branches (deux segments chacune), éteints en fin de chute
+  const croix = (t) => tracesDe(caseEffet(verre, t, 260, { ligne: 2, col: 2, graine: 1 }), 'lineTo')
+  assert.ok(croix(120) > 0)
+  assert.ok(SCINTILLEMENTS > 0)
   assert.equal(caseEffet(verre, 120, 260).ctx.globalAlpha, 1)
   assert.equal(caseEffet(verre, 300, 260).encore, false)
+  assert.equal(caseEffet(verre, 259, 260).encore, true)
 })
 
 test('Néon : le tube hésite par sauts de lumière après le délai de sa case, puis le halo enfle et tout s\'éteint d\'un coup à 30 %', () => {

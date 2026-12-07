@@ -48,3 +48,7 @@ Mêmes outils qu'en BS94 et BS95 (`GRILLE=1`, `INSTANTS=`, scénarios `ligne1` e
 Mêmes outils qu'en BS94 à BS96 (`GRILLE=1`, `INSTANTS=`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs97-*.png` : le CSS (à gauche ou au-dessus) et le canvas aux mêmes instants. Les chiffres avant/après, le bilan des onze styles et ce qui diffère du CSS sont dans `pistes/RESULTATS.md` (section BS97).
 
 `valeurs-effets-pose.mjs <dépôt> [styles] [genres] [instants]` (`POSITION=<rang dans la ligne>`, `COLONNE=1`) : compare l'effet à Chrome sans passer par une image. Il pose un bloc d'essai dans la grille de la page, met ses animations en pause à chaque instant (`currentTime`, délai compris), lit l'opacité et la transformation calculées de chaque élément animé (le dessin, son `::after`, le `::before` et le `::after` du bloc), joue le module d'effet sur un contexte qui note la matrice et l'opacité de chaque `drawImage`, et imprime les deux côte à côte (✓ si l'écart est sous 0,6 px, 0,01 d'opacité et 0,01 de matrice). C'est le seul moyen sûr de vérifier un allumage : une capture du CSS pendant l'allumage n'est pas fiable (déjà noté en BS94).
+
+# Le Verre éclate (BS100)
+
+Mêmes outils que BS94 à BS99 (`GRILLE=1`, `INSTANTS="efface:40,150,300,700"`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs100-verre-ligne.png` et `bs100-verre-colonne.png` : le canvas aux mêmes instants. Il n'y a plus de CSS à comparer pour l'effacement (cassure tirée au hasard) ; les chiffres avant/après sont dans `pistes/RESULTATS.md` (section BS100).

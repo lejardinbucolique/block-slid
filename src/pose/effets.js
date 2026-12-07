@@ -7,7 +7,7 @@
 //   ctx, planche (le canvas des sprites), sprite(clé), couleur (la valeur CSS du bloc),
 //   x, y (le coin du bloc, pixels du canvas), cote (la case, pixels du canvas), densite (pixels de l'écran par px CSS),
 //   t (ms depuis le début de l'étape), duree (ms, celle de l'étape), position (rang de la case le long de sa ligne ou colonne),
-//   cols (la longueur d'une ligne), vertical (une colonne), ligne, col,
+//   cols (la longueur d'une ligne), vertical (une colonne), ligne, col, graine (BS100 : le rang du coup, pour un tirage au hasard qui change d'un coup à l'autre),
 //   apres (BS95) : la liste des tracés à faire une fois toutes les cases dessinées, pour ce qui passe par-dessus les cases voisines (les
 //   étincelles du Métal) ; absente d'un appel sans grille, l'effet trace alors tout de suite.
 

@@ -36,7 +36,6 @@ const RETOUCHES = `
 #pose .sprite-fissure > i::before { display: none !important; }
 #pose .sprite-grains > i, #pose .sprite-etincelles > i, #pose .sprite-gouttes > i, #pose .sprite-copeauxA > i, #pose .sprite-copeauxB > i { display: none !important; }
 #pose .sprite-copeauxA::before, #pose .sprite-copeauxB::after { display: none !important; }
-#pose .sprite-eclatA::before, #pose .sprite-eclatA::after, #pose .sprite-eclatB > i, #pose .sprite-eclatB::after, #pose .sprite-eclatC > i, #pose .sprite-eclatC::before { display: none !important; }
 #pose .sprite-eteint > i::after { display: none !important; }
 #pose .sprite-halo > i { background: none !important; border-color: transparent !important; box-shadow: none !important; outline: none !important; }
 #pose .sprite-halo > i::after { opacity: 1 !important; }
@@ -58,14 +57,12 @@ const RETOUCHES = `
 // - gouttes : les gouttes du Bonbon qui éclate (::before du bloc, 40 % de plus en haut et en bas, 10 % de côté).
 // BS97 :
 // - eclat, eclatV : la bande de lumière du Verre qui balaie la dalle (::after du dessin, à sa place d'origine, sans la découpe de la dalle) ;
-// - eclatA, eclatB, eclatC : les trois éclats de la dalle brisée du Verre, chacun avec sa découpe (clip-path) : le dessin lui-même, le ::before
-//   et le ::after du bloc ;
 // - eteint, halo : le tube du Néon qui s'éteint (le dessin sans son second tube, que l'effacement remplace) et son halo qui enfle (::after
 //   du dessin, avec son ombre qui déborde du bloc) ;
 // - balayage, balayageV : la bande de lumière en biais de la Gemme (::after du bloc, à sa place d'origine, sans la découpe du bloc) ;
 // - etoiles : la gerbe d'étincelles et d'étoiles de la Gemme qui éclate (::after du bloc, 40 % de plus en haut et en bas, 10 % de côté).
 export const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'grains', 'etincelles', 'fil', 'filV', 'copeauxA', 'copeauxB', 'anneau', 'gouttes',
-  'eclat', 'eclatV', 'eclatA', 'eclatB', 'eclatC', 'eteint', 'halo', 'balayage', 'balayageV', 'etoiles']
+  'eclat', 'eclatV', 'eteint', 'halo', 'balayage', 'balayageV', 'etoiles']
 export const MORCEAUX_SANS_COULEUR = ['poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'etincelles', 'eclat', 'eclatV', 'balayage', 'balayageV']
 // Les morceaux qui débordent de leur bloc, et de combien (en fraction de la case, de chaque côté).
 const DEBORDS = { soudure: 0.2, soudureV: 0.2, fil: 0.15, filV: 0.15, copeauxA: 0.12, copeauxB: 0.12, anneau: 0.3, gouttes: 0.4, halo: 0.35, etoiles: 0.4 }
@@ -172,9 +169,6 @@ function htmlSprite(sorte, couleur, x, y, cellule, colonnes, lignes) {
     case 'eclatV': return htmlSprite('fissureV', couleur, x, y, cellule)
     case 'balayage':
     case 'balayageV': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc allume sprite-balayage${sorte === 'balayageV' ? ' v' : ''}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
-    case 'eclatA':
-    case 'eclatB':
-    case 'eclatC':
     case 'eteint':
     case 'halo':
     case 'etoiles':

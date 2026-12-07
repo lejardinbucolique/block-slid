@@ -138,7 +138,7 @@ function jouer(effet, genre, t, duree, cote) {
 const CORRESPONDANCES = {
   verre: {
     allume: [['eclat', ['iApres']], ['eclatV', ['iApres']]],
-    efface: [['eclatA:#cc3333', ['i']], ['eclatB:#cc3333', ['blocAvant']], ['eclatC:#cc3333', ['blocApres']]],
+    efface: [], // BS100 : les éclats sont tracés au hasard, case par case : plus de correspondance avec les trois éclats du CSS
   },
   neon: {
     allume: [['bloc:#cc3333', ['i']]],
@@ -164,9 +164,8 @@ async function main() {
   await cdp('Page.enable'); await cdp('Runtime.enable')
   await cdp('Emulation.setDeviceMetricsOverride', { width: 412, height: 800, deviceScaleFactor: DENSITE, mobile: true })
   const effets = (await import(pathToFileURL(join(racine, 'src/pose/effets.js')).href)).EFFETS
-  // Les rotations qu'un effet a éteintes pour le coût (ROTATION_ECLATS du Verre, ROTATION_PIERRE de la Gemme : 0) : la matrice attendue est alors celle du CSS sans sa rotation.
+  // Les rotations qu'un effet a éteintes pour le coût (ROTATION_PIERRE de la Gemme : 0) : la matrice attendue est alors celle du CSS sans sa rotation.
   const sansRotation = new Set()
-  if ((await import(pathToFileURL(join(racine, 'src/pose/effet-verre.js')).href)).ROTATION_ECLATS === 0) for (const n of ['eclatA', 'eclatB', 'eclatC']) sansRotation.add(`verre:${n}`)
   if ((await import(pathToFileURL(join(racine, 'src/pose/effet-gemme.js')).href)).ROTATION_PIERRE === 0) sansRotation.add('gemme:bloc')
   const temps = TEMPS.split(',').map(Number)
   let pireGlobal = 0

@@ -160,3 +160,18 @@ Coût, même banc que BS96 (`GRILLE=1 RATE=6`, 412x800, niveau 1), plus longue i
 | 4 lignes | 200/150 | 183/167 |
 
 Le fil est tracé d'un seul tracé par tiers de vie et par case (trois), sans brin clair au cœur : avec, la médiane à 4 lignes montait à 250. Pas de nouveau calage. L'ancien rendu (case d'essai éteinte, animation CSS du DOM) n'est pas refait : un fil ondulé qui part demande des éléments en plus, et c'est précisément ce que le canvas évite.
+
+# BS100 : le Verre éclate (grille dessinée)
+
+L'effacement du Verre ne suit plus les trois éclats du CSS (`src/pose/effet-verre.js`) : l'impact d'abord (12 % du temps : un éclair au point frappé, l'étoile de fêlures qui s'étend sur la dalle entière), puis la dalle éclate en 8 à 15 éclats (`ECLATS_MIN`, `ECLATS_MAX`) découpés par cases de Voronoï autour de points tirés pour la case et pour le coup (plus serrés près de l'impact : beaucoup de petits éclats au centre, quelques gros sur les bords). Chaque éclat part de l'impact, ralentit (frottement), tourne (`ROTATION_ECLATS = 1`, d'un à plus d'un tour, les petits plus vite), retombe en rapetissant et s'estompe à son heure (trois vagues) ; il est teinté du verre, avec un reflet clair et un liseré blanc. Sept esquilles fines (`ESQUILLES`) et cinq scintillements en croix (`SCINTILLEMENTS`) par case. Le tirage vient de `hasard(ligne, col, coup)` : le même tout au long d'un coup, différent d'une case, d'un coup et d'une partie à l'autre (`graine`, posée par `marquer` : un allumage et l'effacement qui le suit partagent la leur). Durée de BS98 suivie (1,5 s au cran « Normal », le curseur de vitesse), l'allumage (bande de lumière et délai de case) est inchangé. Captures : `captures/bs100-verre-ligne.png` (la ligne à 40, 150, 200, 300, 450, 700, 1000 et 1300 ms de l'effacement) et `bs100-verre-colonne.png` (40, 150, 300, 700, 1000 ms).
+
+La rotation, coupée en BS97 (Verre à 4 lignes 217 ms au lieu de 117 avec les trois sprites tournés), revient à bas prix : les éclats ne sont plus des sprites découpés mais des polygones tracés (sommets tournés à la main, un seul tracé par vague pour le fond, un pour les reflets, un pour les lisérés) ; la dalle entière du repos ne se copie que pendant l'impact et pendant 6 % de l'éclatement, sous les éclats (raccord). Les morceaux `eclatA`, `eclatB`, `eclatC` ne sont donc plus photographiés (planche plus légère). La cassure d'une case (le découpage) se calcule pendant l'allumage, quand la bande de sa case part (le délai étale les cases d'une ligne), pour que la première image de l'effacement ne coûte pas plus que les suivantes (40 cases : de 40 à 100 ms d'un coup à CPU x6 sinon).
+
+Coût, même banc que BS97 à BS99 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 5 essais, deux séries sur un poste chargé), plus longue image / médiane en ms, avant (BS99, trois éclats sans rotation) puis après ; le bruit d'une mesure est d'environ ± 50 ms :
+
+| Scénario | Avant | Après |
+| --- | --- | --- |
+| 1 ligne | 117 à 133 / 83 | 150 à 167 / 83 |
+| 4 lignes | 183 à 217 / 133 à 167 | 217 à 233 / 167 |
+
+Un cran d'image (16,7 ms) de plus au pire à 4 lignes, médiane inchangée à une ligne. Essayés sans que la médiane ne bouge au-delà du bruit : sans lisérés, sans reflets, sans esquilles ni scintillements, deux vagues ou une seule au lieu de trois. Pas de nouveau calage. L'ancien rendu (case d'essai éteinte, animation CSS du DOM) n'est pas refait : une cassure différente pour chaque case et des dizaines d'éclats par case demandent des éléments (et des `clip-path`) créés à chaque coup, ce que le canvas évite précisément. `tools/perf/valeurs-effets-pose.mjs` ne compare plus l'effacement du Verre au CSS (le tirage au hasard n'a plus de pendant).

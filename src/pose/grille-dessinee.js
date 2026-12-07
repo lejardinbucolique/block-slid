@@ -63,6 +63,8 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
   const affiche = Array.from({ length: lignes }, () => Array(colonnes).fill(''))
   let effetsVides = true
   let image = 0
+  let apresAllume = false // l'étape d'avant était un allumage : l'effacement qui suit est du même coup (même graine)
+  let coups = Math.floor(Math.random() * 1e6) // le rang de l'étape en cours (marquer) : ce qui se joue au hasard, case par case, change d'un coup à l'autre et d'une partie à l'autre
 
   const maintenant = () => fenetre.performance.now()
   const cle = (l, c) => `${l},${c}`
@@ -215,7 +217,7 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
     const apres = [] // ce qui se trace par-dessus toutes les cases (effet.efface le demande par c.apres)
     for (const [k, a] of animees) {
       const { x, y } = coin(a.ligne, a.col)
-      const c = { ctx: cEffets, planche: feuille.canvas, sprite, couleur: a.couleur, x, y, cote: cellule * densite, densite, t: t - a.debut, duree: a.duree, position: a.position, cols: colonnes, vertical: a.vertical, ligne: a.ligne, col: a.col, apres }
+      const c = { ctx: cEffets, planche: feuille.canvas, sprite, couleur: a.couleur, x, y, cote: cellule * densite, densite, t: t - a.debut, duree: a.duree, position: a.position, cols: colonnes, vertical: a.vertical, ligne: a.ligne, col: a.col, graine: a.graine, apres }
       if (a.genre === 'pop') {
         if (pop(c)) encore = true
         else {
@@ -324,6 +326,9 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
     // avec la couleur du bloc (BS98 : la grille a déjà pris son état d'après le coup quand l'étape suivante commence).
     marquer(marques, genre, duree = DUREE_DEFAUT_MS) {
       const debut = maintenant()
+      if (genre === 'allume' || !apresAllume) coups++
+      apresAllume = genre === 'allume'
+      const graine = coups
       reposSale = true
       // L'étape en cours et son début, lisibles par les outils de mesure (tools/perf/pose-rendu-pose.mjs, CAPTURE) ; rien ne les lit en jeu.
       effets.dataset.etape = genre
@@ -331,7 +336,7 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
       for (const m of marques) {
         const couleur = m.couleur ?? animees.get(cle(m.ligne, m.col))?.couleur ?? valeurs[m.ligne][m.col]
         if (couleur === null) continue
-        animees.set(cle(m.ligne, m.col), { genre, debut, duree, position: m.position, vertical: Boolean(m.vertical), couleur, ligne: m.ligne, col: m.col })
+        animees.set(cle(m.ligne, m.col), { genre, debut, duree, position: m.position, vertical: Boolean(m.vertical), couleur, ligne: m.ligne, col: m.col, graine })
       }
       planifier()
     },
