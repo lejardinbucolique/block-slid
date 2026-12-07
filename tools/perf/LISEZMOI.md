@@ -72,3 +72,7 @@ Aspect au repos du Bois (décidé le 07/12/2026 : un bois naturel, voir `pistes/
 # La Laine se détricote en zigzag (BS106)
 
 Mêmes outils que BS94 à BS104 (`GRILLE=1`, `INSTANTS="efface:100,230,440,650,880,1150"`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs106-laine-ligne.png` et `bs106-laine-colonne.png`. Les chiffres et le choix de 5 couches sont dans `pistes/RESULTATS.md` (section BS106).
+
+# La Laine tire un fil hors de la grille (BS107)
+
+Mêmes outils que BS94 à BS106 (`GRILLE=1`, `INSTANTS="efface:100,300,500,700,900,1050,1120,1220"`, `DPR=2.625`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs107-laine-ligne.png` et `bs107-laine-colonne.png`. Les chiffres et le choix du fil tiré vers une pelote sont dans `pistes/RESULTATS.md` (section BS107).

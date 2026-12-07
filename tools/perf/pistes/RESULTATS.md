@@ -243,3 +243,22 @@ Retour du 07/12/2026 sur BS99. Le « gros machin au milieu de la ligne » était
 `RANGS` passe de 10 à 5, un par rang de mailles du dessin : à la durée de BS98 (1,3 s d'effacement à « Normal »), 10 passes de 0,13 s ne se suivent pas à l'œil, 5 passes durent 0,21 s chacune. Garder 10 couches demanderait environ 2,6 s d'effacement (0,21 s par passe) ; non fait, la durée de BS98 est gardée.
 
 Mesure, même banc que BS99 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 5 essais), plus longue image / médiane en ms : 1 ligne 133/83, 4 lignes 217/167 (BS99 : 133/83 et 183/167, bruit d'environ ± 50 ms). Pas de nouveau calage. Captures : `captures/bs106-laine-ligne.png` (la ligne à 100, 230, 440, 650, 880 et 1150 ms de l'effacement) et `bs106-laine-colonne.png` (mêmes instants, en deux colonnes).
+
+# BS107 : la Laine tire un vrai fil continu hors de la grille
+
+Retour du 07/12/2026 sur BS106 : le fil défait ressemblait à une gerbe de poussière qui s'évapore (des points par maille qui s'éteignaient en trois tiers d'opacité). Il est remplacé par **un fil par ligne, continu et opaque**, de l'épaisseur d'une maille (80 % d'un rang) et de la couleur de la pièce :
+
+- Il reste attaché au point où la passe défait les mailles (la limite exacte entre mailles défaites et mailles du dessin, au rang de la passe), monte en une courbe au-dessus de la ligne (d'autant plus haut que la ligne est longue, au plus 0,9 côté de case) et sort par le bout d'où la première passe est partie (à droite d'une ligne, en bas d'une colonne), où il s'enroule en **pelote** (rayon 0,3 côté de case à la fin, qui grossit avec la racine des mailles défaites). Sur un téléphone la pelote d'une ligne est à moitié sous le bord de l'écran : le fil sort de l'écran.
+- Frisures : une ondulation de 0,42 côté de case, plus marquée près du bout libre (les mailles viennent de se défaire). Elles glissent vers la pelote à 7 côtés de case par seconde, comme un fil tiré (suivre la maille défaite à 60 côtés par seconde les rendrait illisibles, image après image). Torsion : de petits traits en biais qui glissent avec lui ; ombre dessous, reflet dessus (le fil se voit sur un tricot de la même couleur). Plus de grains, de traînée ni de fondu : l'opacité est de 1 du début à la fin.
+- À la fin des passes (80 % de la durée), le bout libre est tiré jusqu'à la pelote (`RETRAIT`, 7 % de la durée), qui roule alors hors de la grille (vers l'extérieur de la ligne, 1,6 côté de case, de plus en plus vite) pendant le reste.
+- Une seule case de la ligne trace son fil : le fil est calculé d'après la place de la case dans sa ligne, et la liste `c.apres` d'une image retient les lignes déjà demandées. Un croisement de lignes et de colonnes garde le fil de chacune (la colonne n'a plus besoin de sa case de croisement).
+- Gardé tel quel : le zigzag rang par rang (BS106), pas de trait au départ, la durée de BS98 (`BALAYAGE` passe de 0,82 à 0,8 pour laisser place au retrait), ligne et colonne.
+
+Mesure, même banc que BS99 et BS106 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 5 essais), plus longue image / médiane en ms :
+
+| Scénario | BS106 | BS107 |
+| --- | --- | --- |
+| 1 ligne | 133 / 83 | 117 / 83 |
+| 4 lignes | 217 / 167 | 200 / 167 |
+
+Pas de nouveau calage. Captures : `captures/bs107-laine-ligne.png` (la ligne à 100, 300, 500, 700, 900, 1050, 1120 et 1220 ms de l'effacement, de gauche à droite puis de haut en bas) et `bs107-laine-colonne.png` (mêmes instants).

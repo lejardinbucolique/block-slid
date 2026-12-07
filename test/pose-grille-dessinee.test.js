@@ -11,7 +11,7 @@ import { bezier, cles, EASE_IN_OUT, hasard, decomposer, melanger, composer, eche
 import { regleUtile, MORCEAUX, MORCEAUX_SANS_COULEUR } from '../src/pose/sprites.js'
 import { metal, FILETS_MIN, FILETS_MAX, teinte } from '../src/pose/effet-metal.js'
 import { beton, GRAINS_EN_PLUS } from '../src/pose/effet-beton.js'
-import { laine, RANGS, MAILLES, BALAYAGE, VIE } from '../src/pose/effet-laine.js'
+import { laine, RANGS, MAILLES, BALAYAGE, RETRAIT } from '../src/pose/effet-laine.js'
 import { bois, decouper as decouperBois, MORCEAUX_MIN as BOIS_MIN, MORCEAUX_MAX as BOIS_MAX, ROTATION_MORCEAUX, CRAQUE } from '../src/pose/effet-bois.js'
 import { bonbon, FILETS_MIN as FILETS_BONBON_MIN, FILETS_MAX as FILETS_BONBON_MAX } from '../src/pose/effet-bonbon.js'
 import { papier, contour, trajet, POINTS } from '../src/pose/effet-papier.js'
@@ -173,6 +173,7 @@ test('effets : les onze styles de block-pose ont le leur, seul un style inconnu 
 // Un faux canvas : il compte ce qu'on y dessine ; les sprites demandés doivent exister dans la planche du style.
 function fauxCanvas() {
   const appels = []
+  const traits = [] // pour chaque stroke : la couleur, l'opacité et l'épaisseur du moment
   const pile = []
   const etat = {
     globalAlpha: 1,
@@ -181,13 +182,16 @@ function fauxCanvas() {
     restore() { [etat.globalAlpha, etat.globalCompositeOperation] = pile.pop() },
   }
   const ctx = new Proxy(etat, {
-    get: (o, k) => (k in o ? o[k] : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : (...a) => { appels.push([k, ...a]) }),
+    get: (o, k) => (k in o ? o[k] : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : (...a) => {
+      appels.push([k, ...a])
+      if (k === 'stroke') traits.push({ style: o.strokeStyle, alpha: o.globalAlpha, largeur: o.lineWidth })
+    }),
     set: (o, k, v) => { o[k] = v; return true },
   })
-  return { ctx, appels }
+  return { ctx, appels, traits }
 }
 function caseEffet(effet, t, duree, extra = {}) {
-  const { ctx, appels } = fauxCanvas()
+  const { ctx, appels, traits } = fauxCanvas()
   const connus = new Set(['vide', 'ombre', 'bloc:#c33', ...effet.morceaux.map((m) => (MORCEAUX_SANS_COULEUR.includes(m) ? m : `${m}:#c33`))])
   const sprite = (nom) => {
     assert.ok(connus.has(nom), `sprite ${nom} pas dans la planche`)
@@ -195,7 +199,7 @@ function caseEffet(effet, t, duree, extra = {}) {
     return { x: 0, y: 0, l: 100, h: 100, marge: 12, dx: -20, dy: -40 }
   }
   const c = { ctx, planche: {}, sprite, couleur: '#c33', x: 100, y: 200, cote: 76, densite: 2, t, duree, position: 4, cols: 10, vertical: false, ligne: 9, col: 4, ...extra }
-  return { encore: effet[extra.genre ?? 'efface'](c), appels, ctx }
+  return { encore: effet[extra.genre ?? 'efface'](c), appels, ctx, traits }
 }
 
 test('effets : chaque effet dessine pendant sa durée, puis s\'arrête ; l\'alpha est rendu tel qu\'il était', () => {
@@ -300,7 +304,7 @@ test('Béton : la fissure vient en trois pas après le délai de sa case, la dal
   assert.equal(caseEffet(beton, 300, 260).encore, false)
 })
 
-test('Laine : plus de gros fil à l\'allumage, puis le tricot se détricote en zigzag, une couche à chaque aller ou retour, d\'un seul fil', () => {
+test('Laine : plus de gros fil à l\'allumage, puis le tricot se détricote en zigzag, un fil continu est tiré vers une pelote hors de la grille', () => {
   const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
   // l'allumage (BS106) : le bloc au repos, rien qui traverse la ligne, en ligne comme en colonne ; la planche ne photographie plus de fil
   assert.deepEqual(laine.morceaux, [])
@@ -315,19 +319,18 @@ test('Laine : plus de gros fil à l\'allumage, puis le tricot se détricote en z
   // les couches : une par rang de mailles du dessin, les passes tiennent dans la durée (le dernier fil éteint avant la fin)
   assert.equal(RANGS, 5)
   assert.equal(MAILLES, 5)
-  assert.ok(BALAYAGE + VIE < 1)
+  assert.ok(BALAYAGE + RETRAIT < 1)
   const passe = BALAYAGE / RANGS // la part de la durée d'une passe
   // un appel drawImage rendu en [sx, sy, sw, sh] : le morceau du sprite copié (le sprite fait 100 sur 100)
   const rognes = (r) => r.appels.filter(([k]) => k === 'drawImage').map(([, , sx, sy, sw, sh]) => [sx, sy, sw, sh])
   const traits = (r) => r.appels.filter(([k]) => k === 'stroke').length
   const surface = (r) => rognes(r).reduce((n, [, , sw, sh]) => n + sw * sh, 0)
-  // avant que le fil arrive (case 4, la passe commence par la droite) : tout le dessin du repos, une couche à la fois, sans fil
+  // au tout début (case 4, la passe commence par la droite) : tout le dessin du repos, une couche à la fois
   const avant = caseEffet(laine, 0.1 * passe * 1000, 1000, { position: 4 })
   assert.equal(rognes(avant).length, RANGS)
-  assert.equal(traits(avant), 0)
   assert.equal(surface(avant), 100 * 100, 'le sprite entier, sans trou ni recouvrement')
   // la case s'amincit : de moins en moins de dessin, jusqu'à plus aucune maille ; le fil file
-  const aires = [0.02, 0.2, 0.4, 0.6, 0.75, 0.9].map((q) => surface(caseEffet(laine, q * 1000, 1000, { position: 4 })))
+  const aires = [0.02, 0.2, 0.4, 0.55, 0.65, 0.9].map((q) => surface(caseEffet(laine, q * 1000, 1000, { position: 4 })))
   for (let i = 1; i < aires.length; i++) assert.ok(aires[i] < aires[i - 1], `la case s'amincit : ${aires}`)
   assert.equal(aires[5], 0, 'plus aucune maille à la fin')
   assert.ok(traits(caseEffet(laine, 0.5 * passe * 1000, 1000, { position: 9 })) > 0, 'le fil file')
@@ -353,28 +356,72 @@ test('Laine : plus de gros fil à l\'allumage, puis le tricot se détricote en z
   assert.ok(colonne[1] === 0 && colonne[3] < 100, `colonne : bord haut gardé ${colonne}`)
   assert.equal(rognes(caseEffet(laine, miPasse, 1000, { position: 5, vertical: true })).length, RANGS - 1)
   assert.equal(rognes(caseEffet(laine, miPasse, 1000, { position: 4, vertical: true })).length, RANGS)
-  // un seul fil : au bout de la ligne, le fil de la passe qui finit se prolonge dans celui de la passe suivante (le tracé repart du point où il
-  // s'est arrêté) ; au milieu de la ligne, rien ne les relie
-  const raccords = (r) => {
-    let dernier = null
-    let n = 0
-    for (const [k, x, y] of r.appels) {
-      if (k === 'lineTo') dernier = [x, y]
-      else if (k === 'moveTo') { if (dernier && dernier[0] === x && dernier[1] === y) n++; dernier = null }
-      else dernier = null
-    }
-    return n
-  }
-  const tour = 1.03 * passe * 1000
-  assert.ok(raccords(caseEffet(laine, tour, 1000, { position: 0 })) > 0, 'le fil fait demi-tour au début de la ligne')
-  assert.equal(raccords(caseEffet(laine, tour, 1000, { position: 4 })), 0, 'pas de raccord au milieu de la ligne')
-  const tourDroit = 2.03 * passe * 1000
-  assert.ok(raccords(caseEffet(laine, tourDroit, 1000, { position: 9 })) > 0, 'et à la fin de la ligne')
-  // le fil se trace par-dessus toutes les cases quand la grille le demande, tout de suite sinon
+  // le fil tiré (BS107) : un seul par ligne, tracé par-dessus toutes les cases (c.apres), tout de suite sinon
   const apres = []
   const dessine = caseEffet(laine, 450, 1000, { position: 0, apres })
   assert.equal(apres.length, 1)
   assert.equal(traits(dessine), 0, 'pas tracé avant les autres cases')
+  for (let p = 1; p < 10; p++) caseEffet(laine, 450, 1000, { position: p, x: 100 + p * 76, apres })
+  assert.equal(apres.length, 1, 'les dix cases de la ligne ne demandent qu’un fil')
+  caseEffet(laine, 450, 1000, { position: 0, ligne: 8, apres })
+  assert.equal(apres.length, 2, 'une autre ligne a le sien')
+  caseEffet(laine, 450, 1000, { position: 0, vertical: true, col: 4, apres })
+  assert.equal(apres.length, 3, 'une colonne aussi')
+  // les chemins tracés (beginPath ... stroke) d'une image : leurs points et le style au moment du trait
+  const chemins = (r) => {
+    const sorties = []
+    let points = []
+    let k = 0
+    for (const [m, x, y] of r.appels) {
+      if (m === 'beginPath') points = []
+      else if (m === 'moveTo' || m === 'lineTo') points.push([x, y])
+      else if (m === 'stroke') sorties.push({ points, ...r.traits[k++] })
+    }
+    return sorties
+  }
+  const corps = (r) => chemins(r).find((p) => p.style === '#c33' && p.points.length > 4)
+  // le fil de la couleur de la pièce, opaque, de l'épaisseur d'une maille, d'un seul tenant (pas de saut d'un point au suivant)
+  const mi = caseEffet(laine, 0.5 * passe * 1000, 1000, { position: 4 }) // la première passe, à mi-chemin : 25 mailles défaites sur 50
+  const fil = corps(mi)
+  assert.ok(fil, 'un fil de la couleur de la pièce')
+  assert.equal(fil.alpha, 1, 'opaque, jamais estompé')
+  assert.ok(fil.largeur >= 10 && fil.largeur <= 16, `l'épaisseur d'une maille : ${fil.largeur}`)
+  for (let i = 1; i < fil.points.length; i++) {
+    const [[x0, y0], [x1, y1]] = [fil.points[i - 1], fil.points[i]]
+    assert.ok(Math.hypot(x1 - x0, y1 - y0) < 76 * 0.2, 'continu')
+  }
+  // il part du point où la passe défait (25 mailles défaites depuis la fin : la limite entre la 25e maille et la 26e, à y = la couche 0)...
+  const [hx, hy] = fil.points.at(-1)
+  assert.ok(Math.abs(hx - 178) < 14 && Math.abs(hy - 209) < 14, `attaché au point défait : ${hx}, ${hy}`)
+  // ... et sort par le bout de la ligne d'où la passe est partie, vers la pelote
+  const [ox, oy] = fil.points[0]
+  assert.ok(Math.abs(ox - 588) < 14 && Math.abs(oy - 238) < 14, `sort par le bout : ${ox}, ${oy}`)
+  // la même ligne, vue d'une autre case : le même fil au pixel près
+  const autre = caseEffet(laine, 0.5 * passe * 1000, 1000, { position: 7, x: 100 + 3 * 76 })
+  assert.deepEqual(corps(autre).points, fil.points)
+  // la colonne : le fil va vers le bas, la pelote est sous la grille
+  const colonne2 = corps(caseEffet(laine, 0.5 * passe * 1000, 1000, { position: 4, vertical: true }))
+  assert.ok(colonne2.points[0][1] > colonne2.points.at(-1)[1], 'de la pelote (en bas) à la tête')
+  // la torsion et les frisures : de petits traits en biais en plus du fil
+  assert.ok(chemins(mi).length >= 4, 'ombre, fil, torsion, reflet')
+  // la pelote : rien au premier instant, de plus en plus grosse, puis elle roule hors de la grille quand le fil est tiré jusqu'à elle
+  const rayon = (r) => r.appels.filter(([k]) => k === 'arc').map(([, , , R]) => R).sort((a, b) => b - a)[0] ?? 0
+  const gros = [0.15, 0.4, 0.7, 0.8].map((q) => rayon(caseEffet(laine, q * 1000, 1000, { position: 0 })))
+  assert.equal(rayon(caseEffet(laine, 0, 1000, { position: 0 })), 0)
+  for (let i = 1; i < gros.length; i++) assert.ok(gros[i] > gros[i - 1], `la pelote grossit : ${gros}`)
+  const placePelote = (q, extra = {}) => caseEffet(laine, q * 1000, 1000, { position: 0, ...extra }).appels.find(([k]) => k === 'arc')
+  const [, x1] = placePelote(BALAYAGE + RETRAIT + 0.03)
+  const [, x2] = placePelote(0.97)
+  assert.ok(x2 > x1 + 20, `la pelote roule vers l'extérieur : ${x1} puis ${x2}`)
+  const [, , y1] = placePelote(BALAYAGE + RETRAIT + 0.03, { vertical: true })
+  const [, , y2] = placePelote(0.97, { vertical: true })
+  assert.ok(y2 > y1 + 20, `en colonne, vers le bas : ${y1} puis ${y2}`)
+  // pendant les passes le fil est partout ; le bout libre est tiré jusqu'à la pelote après, il n'en reste que la pelote à la fin
+  assert.ok(corps(caseEffet(laine, BALAYAGE * 1000, 1000)), 'le fil est encore là à la dernière maille')
+  const aTire = caseEffet(laine, (BALAYAGE + 0.5 * RETRAIT) * 1000, 1000)
+  assert.ok(corps(aTire), 'à mi-retrait, une partie du fil reste')
+  assert.ok(corps(aTire).points.length < corps(caseEffet(laine, BALAYAGE * 1000, 1000)).points.length, 'plus court')
+  assert.equal(corps(caseEffet(laine, (BALAYAGE + RETRAIT + 0.02) * 1000, 1000)), undefined, 'plus de fil, la pelote seule')
   // toujours pareil, alpha rendu tel qu'il était, fini à la durée
   assert.deepEqual(caseEffet(laine, 450, 1000).appels, caseEffet(laine, 450, 1000).appels)
   assert.equal(caseEffet(laine, 450, 1000).ctx.globalAlpha, 1)
