@@ -76,3 +76,7 @@ Mêmes outils que BS94 à BS104 (`GRILLE=1`, `INSTANTS="efface:100,230,440,650,8
 # La Laine tire un fil hors de la grille (BS107)
 
 Mêmes outils que BS94 à BS106 (`GRILLE=1`, `INSTANTS="efface:100,300,500,700,900,1050,1120,1220"`, `DPR=2.625`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs107-laine-ligne.png` et `bs107-laine-colonne.png`. Les chiffres et le choix du fil tiré vers une pelote sont dans `pistes/RESULTATS.md` (section BS107).
+
+# Le Bonbon à rubans enroulés (BS105)
+
+`node tools/bonbon-rubans.mjs --maj` réécrit l'aspect au repos du Bonbon de block-pose (la torsade A, `src/pose/pose.css`, entre les marqueurs `/*rubans-bonbon*/`) ; sans argument il écrit les trois pistes de la planche (`pistes/bs105-a.css` à `bs105-c.css`, injectables par `PISTE=`). `CAPTURE=<dossier> INSTANTS="repos:0" DPR=2.625 node pose-rendu-pose.mjs <dépôt> bonbon ligne1` (avec `GRILLE=1` pour la grille dessinée) donne l'aspect au repos ; les captures de l'effacement dans `pistes/captures/bs105-bonbon-ligne.png` et `-colonne.png`.

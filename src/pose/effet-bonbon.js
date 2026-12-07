@@ -3,7 +3,7 @@
 //   comme une bulle, de gauche à droite, de bloc en bloc, pendant qu'un anneau clair s'élargit autour. L'anneau est le vrai : photographié
 //   avec le CSS du style (src/pose/sprites.js, « anneau »).
 // - L'effacement (BS103) : le bonbon a pris l'eau et fond. MOUILLÉ : il devient luisant, un reflet humide le recouvre. AFFAISSÉ : il perd sa
-//   forme, se tasse vers le bas en s'élargissant, sous un sirop de sa couleur aux coins de plus en plus ronds. DÉGOULINE : le sirop coule de
+//   forme, se tasse vers le bas en s'élargissant, sous un sirop de sa dominante aux coins de plus en plus ronds. DÉGOULINE : le sirop coule de
 //   son bord bas en filets épais qui s'étirent de plus en plus vite, terminés d'une grosse goutte brillante, pendant que la flaque se vide ;
 //   une petite goutte se détache de chaque filet. Les filets passent sous la grille et s'estompent. De case en case : le décalage de la
 //   ligne, et pour chaque case ses filets (nombre, place, épaisseur, vitesse). Le rendu en éléments (case d'essai éteinte) garde
@@ -24,6 +24,23 @@ const ETEINT = [0.84, 1]
 export const FILETS_MIN = 2
 export const FILETS_MAX = 4
 const DESCENTE = [1.5, 2.7]
+
+// La dominante du bonbon (BS105) : la couleur que montre le fond de ses rubans, --c1 de pose.css (la couleur du bloc à 80 %, du blanc pour le reste).
+// Le sirop et les filets la prennent : ils coulent de la couleur qu'on voit sur le bonbon, non de la couleur brute de la palette.
+const dominantes = new Map()
+function dominante(couleur) {
+  let d = dominantes.get(couleur)
+  if (d === undefined) {
+    const m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(couleur)
+    if (!m) d = couleur
+    else {
+      const h = m[1].length === 3 ? [...m[1]].map((x) => x + x).join('') : m[1]
+      d = `rgb(${[0, 2, 4].map((i) => Math.round(parseInt(h.slice(i, i + 2), 16) * 0.8 + 255 * 0.2)).join(', ')})`
+    }
+    dominantes.set(couleur, d)
+  }
+  return d
+}
 
 export const bonbon = {
   nom: 'bonbon',
@@ -120,7 +137,7 @@ function bonbonFondu(c, p) {
   const couvre = Math.min(1, 0.55 * m + 0.7 * f)
   if (couvre > 0) {
     ctx.globalAlpha = alpha * couvre
-    ctx.fillStyle = c.couleur
+    ctx.fillStyle = dominante(c.couleur)
     ctx.beginPath()
     arrondi(ctx, cx - large / 2, bas - haut, large, haut, (0.2 + 0.3 * f) * cote)
     ctx.fill()
@@ -150,7 +167,7 @@ function filets(c, p) {
   const n = FILETS_MIN + Math.floor(hasard(ligne, col, 11) * (FILETS_MAX - FILETS_MIN + 1))
   const eteint = 1 - phase(ETEINT, p)
   const chute = phase([0.68, 1], p) ** 2
-  ctx.fillStyle = c.couleur
+  ctx.fillStyle = dominante(c.couleur)
   ctx.beginPath()
   const reflets = []
   const perles = []

@@ -262,3 +262,20 @@ Mesure, même banc que BS99 et BS106 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 5 es
 | 4 lignes | 217 / 167 | 200 / 167 |
 
 Pas de nouveau calage. Captures : `captures/bs107-laine-ligne.png` (la ligne à 100, 300, 500, 700, 900, 1050, 1120 et 1220 ms de l'effacement, de gauche à droite puis de haut en bas) et `bs107-laine-colonne.png` (mêmes instants).
+
+# BS105 : le Bonbon à rubans enroulés
+
+Aspect au repos, décidé le 07/12/2026 (planche de trois propositions, `pistes/captures/bs105-planche-grille.png` et `bs105-planche-main.png` ; pistes `bs105-a` à `bs105-c`, injectables par `PISTE=`) : la torsade à rubans larges (A). Un bonbon aux rubans enroulés autour d'un centre pincé, d'après les photos de l'utilisateur ; B (spirale de sucette à filets fins) et C (intermédiaire) ne sont pas retenues, gardées pour mémoire.
+
+- Le dessin : `tools/bonbon-rubans.mjs` (`node tools/bonbon-rubans.mjs --maj` réécrit la règle de `src/pose/pose.css` entre `/*rubans-bonbon*/` et `/*fin-rubans-bonbon*/`). Un SVG, sans filtre : 3 périodes de 5 rubans (blanc large, vert, blanc fin, jaune, blanc fin) répétées par rotation, bords adoucis par trois tracés de moins en moins transparents. Le fond de la case est la couleur de la pièce (`--c1`) : c'est la dominante ; les rubans en laissent voir de moins en moins en s'enroulant vers le bord, et le reflet et l'ombre du bonbon sont gardés. Block-pose seulement : block-slid garde son bonbon gélifié (style.css).
+- Les petites pièces de la main reprennent le même dessin (rondes, comme avant). Les sprites de la grille dessinée en sont photographiés avec le CSS du jeu : le repos y est le même qu'en éléments, un peu plus doux (la photographie de la planche adoucit tout, déjà vrai de l'ancien Bonbon : 12 000 pixels de plus de 32 d'écart avant, 43 000 après sur la grille entière).
+- L'effacement de BS103 est gardé : le sirop et les filets prennent la dominante du bonbon (`--c1`, la couleur de la pièce à 80 % et 20 % de blanc), non la couleur brute de la palette. Captures : `pistes/captures/bs105-bonbon-ligne.png` et `bs105-bonbon-colonne.png` (150 à 1350 ms).
+
+Coût, même banc que BS96 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 3 essais, ancien et nouveau mesurés l'un après l'autre sur le même poste), plus longue image / médiane en ms (images > 33 ms, > 100 ms) ; bruit d'environ ± 50 ms :
+
+| Scénario | Avant | Après |
+| --- | --- | --- |
+| pose simple | 83/83 (1, 0) | 67/50 (1, 0) |
+| 4 lignes | 350/217 (20, 6) | 300/250 (22, 6) |
+
+Pas de nouveau calage. La photographie de la planche du Bonbon (`micro-planche-pose.mjs`, CPU x6) passe de 438 à 849 ms de médiane (une fois au chargement ou au changement de style, comme celle du Bois).
