@@ -52,3 +52,7 @@ Mêmes outils qu'en BS94 à BS96 (`GRILLE=1`, `INSTANTS=`, scénarios `ligne1` e
 # Le Verre éclate (BS100)
 
 Mêmes outils que BS94 à BS99 (`GRILLE=1`, `INSTANTS="efface:40,150,300,700"`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs100-verre-ligne.png` et `bs100-verre-colonne.png` : le canvas aux mêmes instants. Il n'y a plus de CSS à comparer pour l'effacement (cassure tirée au hasard) ; les chiffres avant/après sont dans `pistes/RESULTATS.md` (section BS100).
+
+# Le Papier se froisse puis tombe (BS102)
+
+Mêmes outils que BS94 à BS100 (`GRILLE=1`, `INSTANTS="efface:60,200,320,450,600,700,800,950"`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs102-papier-ligne.png` et `bs102-papier-colonne.png` : le canvas aux mêmes instants. Plus de CSS à comparer pour l'effacement. Les chiffres avant/après sont dans `pistes/RESULTATS.md` (section BS102).

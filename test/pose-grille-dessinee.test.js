@@ -14,7 +14,7 @@ import { beton, GRAINS_EN_PLUS } from '../src/pose/effet-beton.js'
 import { laine, RANGS, MAILLES, BALAYAGE, ETALEMENT, VIE } from '../src/pose/effet-laine.js'
 import { bois, ECHARDES_EN_PLUS } from '../src/pose/effet-bois.js'
 import { bonbon, GOUTTES_EN_PLUS } from '../src/pose/effet-bonbon.js'
-import { papier, BOUTS_EN_PLUS } from '../src/pose/effet-papier.js'
+import { papier, contour, trajet, POINTS } from '../src/pose/effet-papier.js'
 import { verre, ECLATS_MIN, ECLATS_MAX, ESQUILLES, SCINTILLEMENTS, ROTATION_ECLATS } from '../src/pose/effet-verre.js'
 import { neon, ETINCELLES_EN_PLUS as ETINCELLES_NEON } from '../src/pose/effet-neon.js'
 import { gemme, ETINCELLES_EN_PLUS as ETINCELLES_GEMME, ROTATION_PIERRE } from '../src/pose/effet-gemme.js'
@@ -375,7 +375,7 @@ test('Bonbon : l\'anneau naît sans délai pendant que la bulle gonfle avec le s
   assert.equal(caseEffet(bonbon, 300, 260).encore, false)
 })
 
-test('Papier : la feuille se rabat après le délai de sa case, se froisse en boule arrondie qui s\'envole, les bouts d\'un seul tracé', () => {
+test('Papier : la feuille se rabat après le délai de sa case, puis se froisse en boule à facettes qui saute et tombe', () => {
   // la feuille se rétrécit en largeur pendant l'allumage d'une ligne, en hauteur pour une colonne
   const matrices = (r) => r.appels.filter(([k]) => k === 'transform')
   const ligne = matrices(caseEffet(papier, 130, 320, { genre: 'allume', position: 0 }))[0]
@@ -385,15 +385,53 @@ test('Papier : la feuille se rabat après le délai de sa case, se froisse en bo
   // case 8 : délai 8/10 × 320 × .35 = 90 ms : avant, la feuille est entière
   const entiere = matrices(caseEffet(papier, 60, 320, { genre: 'allume', position: 8 }))[0]
   assert.deepEqual(entiere.slice(1, 7), [1, 0, 0, 1, 0, 0])
-  // à l'effacement : la boule monte (le décalage vertical devient négatif), et se découpe arrondie
-  const ty = (t) => matrices(caseEffet(papier, t, 260, { position: 0 }))[0][6]
-  assert.ok(ty(240) < ty(120) && ty(120) < ty(10), `monte : ${ty(10)} ${ty(120)} ${ty(240)}`)
-  const clip = (t) => caseEffet(papier, t, 260, { position: 0 }).appels.some(([k]) => k === 'clip')
-  assert.equal(clip(10), false, 'feuille encore carrée')
-  assert.equal(clip(120), true, 'boule découpée arrondie')
-  assert.equal(caseEffet(papier, 120, 260, { position: 0 }).appels.filter(([k]) => k === 'rect').length, BOUTS_EN_PLUS)
-  assert.equal(caseEffet(papier, 120, 260).ctx.globalAlpha, 1)
-  assert.equal(caseEffet(papier, 400, 260).encore, false)
+
+  // l'effacement (BS102) : la feuille entière attend son délai (case 8 : 8/10 × 1200 × .18 = 173 ms), sans pli ni facette
+  const nb = (r, nom) => r.appels.filter(([k]) => k === nom).length
+  const attend = caseEffet(papier, 100, 1200, { position: 8 })
+  assert.equal(attend.encore, true)
+  assert.equal(nb(attend, 'drawImage'), 1)
+  assert.equal(nb(attend, 'fill'), 0)
+  // le froissage : le contour passe du carré de la feuille à une boule bien plus petite ; chaque case a le sien
+  const c = { ligne: 9, col: 4 }
+  const demi = 35
+  const etendue = (ph, cc = c) => Math.max(...contour(cc, ph, demi).haut.map(([x, y]) => Math.hypot(x, y)))
+  assert.equal(contour(c, 0, demi).haut.length, POINTS)
+  // au début, la feuille à plat de l'allumage : le coin (-1, -1), tourné de -3° puis réduit à .82 × .9
+  const [x0, y0] = contour(c, 0, demi).haut[0]
+  const a = (-3 * Math.PI) / 180
+  assert.ok(Math.abs(x0 - 0.82 * (-Math.cos(a) + Math.sin(a)) * demi) < 1e-9 && Math.abs(y0 - 0.9 * (-Math.sin(a) - Math.cos(a)) * demi) < 1e-9, `coin ${x0} ${y0}`)
+  assert.ok(etendue(1) < 0.55 * demi * Math.SQRT2 && etendue(1) > 0.4 * demi, `boule : ${etendue(1)}`)
+  assert.notDeepEqual(contour(c, 1, demi).haut, contour({ ligne: 2, col: 7 }, 1, demi).haut)
+  // les facettes et les plis se creusent peu à peu, la feuille se découpe du contour
+  const plis = (t) => nb(caseEffet(papier, t, 1200, { position: 0 }), 'fill')
+  assert.equal(plis(1), 0, 'feuille lisse')
+  assert.ok(plis(300) >= 3 && plis(550) >= 3, 'facettes')
+  assert.equal(nb(caseEffet(papier, 300, 1200, { position: 0 }), 'clip'), 1)
+  // la chute : la boule monte un peu (le saut), puis tombe de plus en plus vite sous la grille ; elle tourne
+  const t = (p) => trajet({ ...c, cote: 76 }, p)
+  assert.equal(t(0).dy, 0)
+  assert.equal(t(0.48).dy, 0)
+  assert.ok(t(0.56).dy < 0, `saut : ${t(0.56).dy}`)
+  assert.ok(t(0.9).dy > t(0.8).dy && t(0.8).dy > t(0.7).dy && t(0.7).dy > 0, 'elle tombe')
+  assert.ok(t(0.99).dy > 2.4 * 76, `sous la grille : ${t(0.99).dy}`)
+  assert.ok(Math.abs(t(0.99).angle) > Math.abs(t(0.5).angle) + 100, 'elle tourne en tombant')
+  // la boule tombée passe par-dessus les cases voisines : son tracé est remis à `apres` ; avant la chute, il est direct
+  const traces = []
+  const avant = []
+  const test1 = (tms, liste) => {
+    const { ctx, appels } = fauxCanvas()
+    const cc = { ctx, planche: {}, sprite: () => ({ x: 0, y: 0, l: 100, h: 100, marge: 12 }), couleur: '#c33', x: 100, y: 200, cote: 76, densite: 2, t: tms, duree: 1200, position: 0, cols: 10, vertical: false, ligne: 9, col: 4, apres: liste }
+    papier.efface(cc)
+    return appels.length
+  }
+  assert.ok(test1(200, avant) > 0 && avant.length === 0)
+  assert.equal(test1(900, traces), 0)
+  assert.equal(traces.length, 1)
+  assert.equal(caseEffet(papier, 900, 1200, { position: 0 }).ctx.globalAlpha, 1)
+  // elle s'estompe à la fin, puis la case ne montre plus rien
+  assert.equal(caseEffet(papier, 970, 1200, { position: 0 }).encore, true)
+  assert.equal(caseEffet(papier, 1000, 1200, { position: 0 }).encore, false)
 })
 
 // Un contexte dont on relève l'opacité de chaque drawImage : { ctx, vus }.

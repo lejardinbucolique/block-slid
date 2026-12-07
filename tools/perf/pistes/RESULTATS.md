@@ -175,3 +175,16 @@ Coût, même banc que BS97 à BS99 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 5 essa
 | 4 lignes | 183 à 217 / 133 à 167 | 217 à 233 / 167 |
 
 Un cran d'image (16,7 ms) de plus au pire à 4 lignes, médiane inchangée à une ligne. Essayés sans que la médiane ne bouge au-delà du bruit : sans lisérés, sans reflets, sans esquilles ni scintillements, deux vagues ou une seule au lieu de trois. Pas de nouveau calage. L'ancien rendu (case d'essai éteinte, animation CSS du DOM) n'est pas refait : une cassure différente pour chaque case et des dizaines d'éclats par case demandent des éléments (et des `clip-path`) créés à chaque coup, ce que le canvas évite précisément. `tools/perf/valeurs-effets-pose.mjs` ne compare plus l'effacement du Verre au CSS (le tirage au hasard n'a plus de pendant).
+
+# BS102 : le Papier se froisse puis tombe (grille dessinée)
+
+L'effacement du Papier ne suit plus le CSS (`src/pose/effet-papier.js`) : la feuille de l'allumage se froisse (12 points de son contour se replient vers le centre, coins d'abord, avec 36 facettes claires et sombres et des plis qui se creusent), devient une boule irrégulière, saute un peu, puis tombe en tournant sous la grille et s'estompe ; décalage de case en case (18 % de la durée), contour, facettes, sens de rotation et dérive propres à chaque case. La déchirure en petits morceaux n'est pas faite. Le rendu en éléments (case d'essai éteinte) garde l'effacement du CSS, partagé avec block-slid : non refait.
+
+Coût, même banc que BS96 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 3 essais), plus longue image / médiane en ms (images > 33 ms), avant (BS96) puis après ; le bruit d'une mesure est d'environ ± 50 ms :
+
+| Scénario | Avant | Après |
+| --- | --- | --- |
+| 1 ligne | 100/83 (10) | 117/100 (27) |
+| 4 lignes | 167/167 (30) | 217/217 (19) |
+
+Plus d'images moyennes, un cran de plus au pire à 4 lignes (les boules tombent par-dessus toute la grille). Les tirages d'une case sont gardés d'une image à l'autre. Pas de nouveau calage.
