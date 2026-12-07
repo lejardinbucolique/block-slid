@@ -1,0 +1,17 @@
+/* BS103, proposition C : gomme brillante (ourson, fraise Tagada). Couleur profonde, la lumière la traverse par le bas, un reflet humide
+   étroit et courbe le long du bord haut, des bords moelleux, un biseau en haut et en bas. Un coussin, pas une bille. */
+#pose[data-style="bonbon"] .pose-bloc > i {
+  inset: 2px;
+  border-radius: 30% 30% 26% 26%;
+  background:
+    radial-gradient(ellipse 52% 11% at 38% 15%, rgba(255,255,255,.9), rgba(255,255,255,.2) 80%, transparent),
+    radial-gradient(ellipse 14% 8% at 82% 30%, rgba(255,255,255,.5), transparent),
+    radial-gradient(ellipse 70% 55% at 55% 92%, color-mix(in srgb, var(--c1) 55%, #fff 45%), transparent 75%),
+    linear-gradient(180deg, color-mix(in srgb, var(--c2) 78%, #000 22%), var(--c1) 70%);
+  box-shadow:
+    inset 0 2px 2px rgba(255,255,255,.4),
+    inset 0 -3px 4px color-mix(in srgb, var(--c1) 70%, #fff 30%),
+    inset 0 0 0 1px color-mix(in srgb, var(--c2) 70%, #000 30%),
+    0 2px 3px -1px color-mix(in srgb, var(--c2) 70%, transparent),
+    var(--anneau, 0 0 0 0 transparent);
+}

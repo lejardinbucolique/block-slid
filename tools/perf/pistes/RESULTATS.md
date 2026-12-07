@@ -188,3 +188,18 @@ Coût, même banc que BS96 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 3 essais), plu
 | 4 lignes | 167/167 (30) | 217/217 (19) |
 
 Plus d'images moyennes, un cran de plus au pire à 4 lignes (les boules tombent par-dessus toute la grille). Les tirages d'une case sont gardés d'une image à l'autre. Pas de nouveau calage.
+
+# BS103 : le Bonbon fond et dégouline (grille dessinée)
+
+L'effacement du Bonbon ne suit plus le CSS (`src/pose/effet-bonbon.js`) : le bonbon se mouille (reflet humide), s'affaisse en gelée vers le bas de sa case sous un sirop de sa couleur, puis coule en 2 à 4 filets épais par case terminés d'une goutte brillante, avec une petite goutte qui s'en détache ; les filets passent sous la grille et s'estompent. Les gouttelettes de BS96 (`GOUTTES_EN_PLUS`) disparaissent. L'allumage (bulle et anneau) ne change pas.
+
+Coût, même banc que BS96 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 3 essais, ancien et nouveau rendu mesurés l'un après l'autre sur le même poste), plus longue image / médiane en ms (images > 33 ms, > 100 ms) :
+
+| Scénario | Avant | Après |
+| --- | --- | --- |
+| 1 ligne | 133/100 (18, 1) | 150/100 (17, 1) |
+| 4 lignes | 250/217 (12, 9) | 233/183 (21, 3) |
+
+Pas de nouveau calage : même médiane à 1 ligne, un peu plus d'images moyennes et moins de longues images à 4 lignes. Captures : `pistes/captures/bs103-bonbon-ligne.png` et `bs103-bonbon-colonne.png` (150 à 1350 ms).
+
+Planche de l'aspect au repos, à choisir (non appliquée) : trois prototypes CSS injectables, `PISTE=bs103-a` (gélifié enrobé de sucre), `bs103-b` (acidulé translucide), `bs103-c` (gomme brillante), à comparer à l'actuel : `pistes/captures/bs103-planche-grille.png` (grille) et `bs103-planche-main.png` (pièces de la main, encore rondes dans les prototypes : leur règle `a1`/`a2` n'est pas reprise).

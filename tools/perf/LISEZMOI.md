@@ -56,3 +56,7 @@ Mêmes outils que BS94 à BS99 (`GRILLE=1`, `INSTANTS="efface:40,150,300,700"`, 
 # Le Papier se froisse puis tombe (BS102)
 
 Mêmes outils que BS94 à BS100 (`GRILLE=1`, `INSTANTS="efface:60,200,320,450,600,700,800,950"`, scénarios `ligne1` et `colonne`) ; `pistes/captures/bs102-papier-ligne.png` et `bs102-papier-colonne.png` : le canvas aux mêmes instants. Plus de CSS à comparer pour l'effacement. Les chiffres avant/après sont dans `pistes/RESULTATS.md` (section BS102).
+
+# Le Bonbon fond et dégouline (BS103)
+
+Mêmes outils que BS94 à BS102 (`GRILLE=1`, `INSTANTS="efface:150,350,550,750,950,1150,1350"`, scénarios `ligne1` et `colonne`). Les trois propositions d'aspect au repos sont des pistes CSS : `CAPTURE=<dossier> INSTANTS="repos:0" PISTE=bs103-a node pose-rendu-pose.mjs <dépôt> bonbon ligne1` (puis `-b`, `-c`), sans `GRILLE`.

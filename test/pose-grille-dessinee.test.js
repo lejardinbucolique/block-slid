@@ -13,7 +13,7 @@ import { metal, FILETS_MIN, FILETS_MAX, teinte } from '../src/pose/effet-metal.j
 import { beton, GRAINS_EN_PLUS } from '../src/pose/effet-beton.js'
 import { laine, RANGS, MAILLES, BALAYAGE, ETALEMENT, VIE } from '../src/pose/effet-laine.js'
 import { bois, ECHARDES_EN_PLUS } from '../src/pose/effet-bois.js'
-import { bonbon, GOUTTES_EN_PLUS } from '../src/pose/effet-bonbon.js'
+import { bonbon, FILETS_MIN as FILETS_BONBON_MIN, FILETS_MAX as FILETS_BONBON_MAX } from '../src/pose/effet-bonbon.js'
 import { papier, contour, trajet, POINTS } from '../src/pose/effet-papier.js'
 import { verre, ECLATS_MIN, ECLATS_MAX, ESQUILLES, SCINTILLEMENTS, ROTATION_ECLATS } from '../src/pose/effet-verre.js'
 import { neon, ETINCELLES_EN_PLUS as ETINCELLES_NEON } from '../src/pose/effet-neon.js'
@@ -359,20 +359,32 @@ test('Bois : la fente attend le délai de sa case, les copeaux passent sous et s
   assert.equal(caseEffet(bois, 300, 260).encore, false)
 })
 
-test('Bonbon : l\'anneau naît sans délai pendant que la bulle gonfle avec le sien, les gouttes giclent sous la bulle qui s\'efface en 55 % du temps', () => {
+test('Bonbon : l\'anneau naît sans délai pendant que la bulle gonfle ; à l\'effacement il se tasse sous un sirop et dégouline en filets qui passent par-dessus la grille', () => {
   const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
   // case 8 : la bulle gonfle après 8/10 × 320 × .3 = 77 ms, l'anneau tout de suite
   assert.equal(nom(caseEffet(bonbon, 20, 320, { genre: 'allume', position: 8 }), 'anneau:#c33'), 1)
   assert.equal(nom(caseEffet(bonbon, 400, 320, { genre: 'allume', position: 8 }), 'anneau:#c33'), 0)
-  // à l'effacement : gouttes puis bulle ; la bulle a disparu à 55 %, les gouttes continuent
-  const ordre = caseEffet(bonbon, 80, 260).appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
-  assert.deepEqual(ordre, ['gouttes:#c33', 'bloc:#c33'])
-  const tard = caseEffet(bonbon, 200, 260)
-  assert.equal(nom(tard, 'bloc:#c33'), 0)
-  assert.equal(nom(tard, 'gouttes:#c33'), 1)
-  assert.equal(caseEffet(bonbon, 80, 260).appels.filter(([k]) => k === 'arc').length, GOUTTES_EN_PLUS)
-  assert.equal(caseEffet(bonbon, 80, 260).ctx.globalAlpha, 1)
-  assert.equal(caseEffet(bonbon, 300, 260).encore, false)
+  // le bonbon (BS103) : luisant puis tassé vers son bord bas (échelle verticale décroissante), sans tourner ; il a disparu sous le sirop
+  const tasse = (t) => caseEffet(bonbon, t, 1500, { position: 0 }).appels.filter(([k]) => k === 'scale').map(([, , y]) => y)[0]
+  assert.equal(tasse(10), 1)
+  assert.ok(tasse(600) < tasse(300) && tasse(300) < 1)
+  assert.equal(caseEffet(bonbon, 600, 1500, { position: 0 }).appels.filter(([k]) => k === 'rotate').length, 0)
+  assert.equal(nom(caseEffet(bonbon, 1000, 1500, { position: 0 }), 'bloc:#c33'), 0)
+  // les filets : par-dessus les bonbons quand la grille le demande (c.apres), pas avant 22 % ; de FILETS_MIN à FILETS_MAX par case
+  const apres = []
+  caseEffet(bonbon, 200, 1500, { position: 0, apres })
+  assert.equal(apres.length, 0)
+  caseEffet(bonbon, 900, 1500, { position: 0, apres })
+  assert.equal(apres.length, 1)
+  const gouttes = (r) => r.appels.filter(([k]) => k === 'arc').length
+  for (let col = 0; col < 10; col++) {
+    const n = gouttes(caseEffet(bonbon, 900, 1500, { position: 0, col }))
+    assert.ok(n >= FILETS_BONBON_MIN && n <= 4 * FILETS_BONBON_MAX + 1, `col ${col} : ${n}`)
+  }
+  assert.deepEqual(caseEffet(bonbon, 900, 1500).appels, caseEffet(bonbon, 900, 1500).appels)
+  assert.notDeepEqual(caseEffet(bonbon, 900, 1500, { col: 5 }).appels, caseEffet(bonbon, 900, 1500).appels)
+  assert.equal(caseEffet(bonbon, 900, 1500).ctx.globalAlpha, 1)
+  assert.equal(caseEffet(bonbon, 3000, 1500, { position: 0 }).encore, false)
 })
 
 test('Papier : la feuille se rabat après le délai de sa case, puis se froisse en boule à facettes qui saute et tombe', () => {

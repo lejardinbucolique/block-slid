@@ -1,0 +1,17 @@
+/* BS103, proposition B : bonbon dur acidulé (berlingot, sucre d'orge). Verre de sucre translucide, plus clair au centre, des reflets nets
+   en biais, des bulles d'air prises dans le sucre, un liseré clair sur le bord. */
+#pose[data-style="bonbon"] .pose-bloc > i {
+  inset: 2px;
+  border-radius: 20%;
+  background:
+    linear-gradient(115deg, transparent 0 18%, rgba(255,255,255,.6) 18% 26%, transparent 26% 34%, rgba(255,255,255,.35) 34% 38%, transparent 38%),
+    radial-gradient(circle at 70% 70%, rgba(255,255,255,.9) 0 1.2px, transparent 1.8px),
+    radial-gradient(circle at 30% 76%, rgba(255,255,255,.7) 0 .9px, transparent 1.4px),
+    radial-gradient(circle at 78% 30%, rgba(255,255,255,.8) 0 .8px, transparent 1.3px),
+    radial-gradient(ellipse 80% 80% at 50% 50%, color-mix(in srgb, var(--c1) 55%, #fff 45%), var(--c1) 55%, color-mix(in srgb, var(--c2) 80%, #000 20%) 100%);
+  box-shadow:
+    inset 0 0 0 1px rgba(255,255,255,.55),
+    inset 0 -2px 4px color-mix(in srgb, var(--c2) 70%, #000 30%),
+    0 2px 3px -1px color-mix(in srgb, var(--c2) 70%, transparent),
+    var(--anneau, 0 0 0 0 transparent);
+}
