@@ -11,7 +11,7 @@ import { bezier, cles, EASE_IN_OUT, hasard, decomposer, melanger, composer, eche
 import { regleUtile, MORCEAUX, MORCEAUX_SANS_COULEUR } from '../src/pose/sprites.js'
 import { metal, FILETS_MIN, FILETS_MAX, teinte } from '../src/pose/effet-metal.js'
 import { beton, GRAINS_EN_PLUS } from '../src/pose/effet-beton.js'
-import { laine, RANGS, MAILLES, BALAYAGE, ETALEMENT, VIE } from '../src/pose/effet-laine.js'
+import { laine, RANGS, MAILLES, BALAYAGE, VIE } from '../src/pose/effet-laine.js'
 import { bois, decouper as decouperBois, MORCEAUX_MIN as BOIS_MIN, MORCEAUX_MAX as BOIS_MAX, ROTATION_MORCEAUX, CRAQUE } from '../src/pose/effet-bois.js'
 import { bonbon, FILETS_MIN as FILETS_BONBON_MIN, FILETS_MAX as FILETS_BONBON_MAX } from '../src/pose/effet-bonbon.js'
 import { papier, contour, trajet, POINTS } from '../src/pose/effet-papier.js'
@@ -300,35 +300,76 @@ test('Béton : la fissure vient en trois pas après le délai de sa case, la dal
   assert.equal(caseEffet(beton, 300, 260).encore, false)
 })
 
-test('Laine : le fil attend le délai de sa case, puis le tricot se détricote couche par couche et le fil file en ondulant', () => {
+test('Laine : plus de gros fil à l\'allumage, puis le tricot se détricote en zigzag, une couche à chaque aller ou retour, d\'un seul fil', () => {
   const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
-  // case 8 : délai du fil 8/10 × 450 × .4 = 144 ms ; en colonne le fil vertical
-  assert.equal(nom(caseEffet(laine, 100, 450, { genre: 'allume', position: 8 }), 'fil:#c33'), 0)
-  assert.equal(nom(caseEffet(laine, 200, 450, { genre: 'allume', position: 8 }), 'fil:#c33'), 1)
-  assert.equal(nom(caseEffet(laine, 200, 450, { genre: 'allume', position: 8, vertical: true }), 'filV:#c33'), 1)
-  // les couches : de 10 à 14, et le temps tient dans la durée (le dernier fil éteint avant la fin)
-  assert.ok(RANGS >= 10 && RANGS <= 14)
-  assert.ok(BALAYAGE + ETALEMENT + VIE < 1)
-  // un appel drawImage rendu en [sx, sy, sw, sh] : le morceau du sprite copié
+  // l'allumage (BS106) : le bloc au repos, rien qui traverse la ligne, en ligne comme en colonne ; la planche ne photographie plus de fil
+  assert.deepEqual(laine.morceaux, [])
+  for (const vertical of [false, true]) {
+    const allume = caseEffet(laine, 200, 450, { genre: 'allume', position: 8, vertical })
+    assert.equal(nom(allume, 'bloc:#c33'), 1)
+    assert.equal(allume.appels.filter(([k]) => k === 'sprite').length, 1, 'le bloc seul')
+    assert.equal(allume.appels.filter(([k]) => k === 'stroke' || k === 'scale').length, 0)
+    assert.equal(allume.encore, true)
+    assert.equal(caseEffet(laine, 460, 450, { genre: 'allume', position: 8, vertical }).encore, false)
+  }
+  // les couches : une par rang de mailles du dessin, les passes tiennent dans la durée (le dernier fil éteint avant la fin)
+  assert.equal(RANGS, 5)
+  assert.equal(MAILLES, 5)
+  assert.ok(BALAYAGE + VIE < 1)
+  const passe = BALAYAGE / RANGS // la part de la durée d'une passe
+  // un appel drawImage rendu en [sx, sy, sw, sh] : le morceau du sprite copié (le sprite fait 100 sur 100)
   const rognes = (r) => r.appels.filter(([k]) => k === 'drawImage').map(([, , sx, sy, sw, sh]) => [sx, sy, sw, sh])
   const traits = (r) => r.appels.filter(([k]) => k === 'stroke').length
   const surface = (r) => rognes(r).reduce((n, [, , sw, sh]) => n + sw * sh, 0)
-  // avant son défaire (case 8 : 8/10 × 30 % de la durée) : tout le dessin du repos, une couche à la fois, sans fil
-  const avant = caseEffet(laine, 100, 1000, { position: 8 })
+  // avant que le fil arrive (case 4, la passe commence par la droite) : tout le dessin du repos, une couche à la fois, sans fil
+  const avant = caseEffet(laine, 0.1 * passe * 1000, 1000, { position: 4 })
   assert.equal(rognes(avant).length, RANGS)
   assert.equal(traits(avant), 0)
   assert.equal(surface(avant), 100 * 100, 'le sprite entier, sans trou ni recouvrement')
   // la case s'amincit : de moins en moins de dessin, jusqu'à plus aucune maille ; le fil file
-  const aires = [0.02, 0.1, 0.2, 0.3, 0.45].map((q) => surface(caseEffet(laine, q * 1000, 1000, { position: 0 })))
+  const aires = [0.02, 0.2, 0.4, 0.6, 0.75, 0.9].map((q) => surface(caseEffet(laine, q * 1000, 1000, { position: 4 })))
   for (let i = 1; i < aires.length; i++) assert.ok(aires[i] < aires[i - 1], `la case s'amincit : ${aires}`)
-  assert.equal(aires[4], 0, 'plus aucune maille à la fin')
-  assert.ok(traits(caseEffet(laine, 250, 1000, { position: 0 })) > 0, 'le fil file')
-  // les couches du haut partent avant celles du bas : au début du défaire, la première a perdu des mailles, la dernière aucune
-  const debut = rognes(caseEffet(laine, 140, 1000, { position: 4 }))
-  assert.ok(debut[0][2] < 100 && debut[RANGS - 1][2] === 100, `haut rogné, bas entier : ${debut.map((d) => d[2])}`)
-  // la colonne : les couches sont des bandes verticales, rognées par le haut
-  const colonne = rognes(caseEffet(laine, 140, 1000, { position: 4, vertical: true }))
-  assert.ok(colonne[0][3] < 100 && colonne[RANGS - 1][3] === 100, `colonne : ${colonne.map((d) => d[3])}`)
+  assert.equal(aires[5], 0, 'plus aucune maille à la fin')
+  assert.ok(traits(caseEffet(laine, 0.5 * passe * 1000, 1000, { position: 9 })) > 0, 'le fil file')
+  // la première passe va de la droite vers la gauche : à mi-passe, la case 5 (au milieu de la ligne de 10) a perdu sa première couche, la
+  // case 4 pas encore ; la couche partielle est rognée par la droite (le dessin restant garde le bord gauche)
+  const miPasse = 0.55 * passe * 1000
+  assert.equal(rognes(caseEffet(laine, miPasse, 1000, { position: 5 })).length, RANGS - 1)
+  assert.equal(rognes(caseEffet(laine, miPasse, 1000, { position: 4 })).length, RANGS)
+  const premiere = rognes(caseEffet(laine, 0.46 * passe * 1000, 1000, { position: 5 }))[0] // couche 0, 23 mailles défaites sur 50
+  assert.ok(premiere[0] === 0 && premiere[2] < 100, `première passe : bord gauche gardé ${premiere}`)
+  // la deuxième passe revient de la gauche vers la droite : à mi-passe, la case 4 a perdu ses deux premières couches, la case 5 une seule
+  const retour = 1.55 * passe * 1000
+  assert.equal(rognes(caseEffet(laine, retour, 1000, { position: 4 })).length, RANGS - 2)
+  assert.equal(rognes(caseEffet(laine, retour, 1000, { position: 5 })).length, RANGS - 1)
+  const deuxieme = rognes(caseEffet(laine, 1.34 * passe * 1000, 1000, { position: 5 })).find(([, sy]) => sy > 0 && sy < 40) // couche 1, 17 mailles
+  assert.ok(deuxieme === undefined || deuxieme[0] + deuxieme[2] === 100, `deuxième passe : bord droit gardé ${deuxieme}`)
+  // la troisième repart vers la gauche : la case 5 a déjà perdu ses trois premières couches, la case 4 deux seulement
+  const troisieme = 2.55 * passe * 1000
+  assert.equal(rognes(caseEffet(laine, troisieme, 1000, { position: 5 })).length, RANGS - 3)
+  assert.equal(rognes(caseEffet(laine, troisieme, 1000, { position: 4 })).length, RANGS - 2)
+  // la colonne : les couches sont des bandes verticales, la première passe va du bas vers le haut (le dessin restant garde le bord haut)
+  const colonne = rognes(caseEffet(laine, 0.46 * passe * 1000, 1000, { position: 5, vertical: true }))[0]
+  assert.ok(colonne[1] === 0 && colonne[3] < 100, `colonne : bord haut gardé ${colonne}`)
+  assert.equal(rognes(caseEffet(laine, miPasse, 1000, { position: 5, vertical: true })).length, RANGS - 1)
+  assert.equal(rognes(caseEffet(laine, miPasse, 1000, { position: 4, vertical: true })).length, RANGS)
+  // un seul fil : au bout de la ligne, le fil de la passe qui finit se prolonge dans celui de la passe suivante (le tracé repart du point où il
+  // s'est arrêté) ; au milieu de la ligne, rien ne les relie
+  const raccords = (r) => {
+    let dernier = null
+    let n = 0
+    for (const [k, x, y] of r.appels) {
+      if (k === 'lineTo') dernier = [x, y]
+      else if (k === 'moveTo') { if (dernier && dernier[0] === x && dernier[1] === y) n++; dernier = null }
+      else dernier = null
+    }
+    return n
+  }
+  const tour = 1.03 * passe * 1000
+  assert.ok(raccords(caseEffet(laine, tour, 1000, { position: 0 })) > 0, 'le fil fait demi-tour au début de la ligne')
+  assert.equal(raccords(caseEffet(laine, tour, 1000, { position: 4 })), 0, 'pas de raccord au milieu de la ligne')
+  const tourDroit = 2.03 * passe * 1000
+  assert.ok(raccords(caseEffet(laine, tourDroit, 1000, { position: 9 })) > 0, 'et à la fin de la ligne')
   // le fil se trace par-dessus toutes les cases quand la grille le demande, tout de suite sinon
   const apres = []
   const dessine = caseEffet(laine, 450, 1000, { position: 0, apres })
@@ -338,7 +379,6 @@ test('Laine : le fil attend le délai de sa case, puis le tricot se détricote c
   assert.deepEqual(caseEffet(laine, 450, 1000).appels, caseEffet(laine, 450, 1000).appels)
   assert.equal(caseEffet(laine, 450, 1000).ctx.globalAlpha, 1)
   assert.equal(caseEffet(laine, 1100, 1000, { position: 9 }).encore, false)
-  assert.equal(MAILLES, 5)
 })
 
 test('Bois : la fente attend le délai de sa case ; à l\'effacement la planche craque entière, puis se rompt en 2 ou 3 morceaux qui tombent', () => {

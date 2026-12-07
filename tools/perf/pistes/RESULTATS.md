@@ -235,3 +235,11 @@ La teinte « bois naturel » (`BOIS_NATUREL`, `src/pose/couleurs.js`) : id `bois
 3. Le tirage des couleurs a son hasard à part de celui des pièces (`hasardCouleurs`) : les pièces tirées ne changeraient pas, mais pour une même partie la suite des couleurs, si.
 4. La lisibilité : le bois naturel est beige miel comme les cases vides du décor du Bois ; il s'en distingue par son fil et son liseré (voir la capture), moins nettement que les autres couleurs. Les tests de la palette (couleurs bien distinctes, lisibles sous un fond rose) auraient à le dire.
 5. Les autres styles : il faudrait lui dessiner un aspect dans chacun (un bloc non peint de laine, de béton, de verre...) : c'est l'idée « bois naturel pour les autres matériaux », à décider plus tard.
+
+# BS106 : la Laine se détricote en zigzag, sans gros fil au départ
+
+Retour du 07/12/2026 sur BS99. Le « gros machin au milieu de la ligne » était le fil retordu de l'allumage (BS96, d'après le CSS) : il est supprimé, l'allumage de la Laine n'est plus que le bloc au repos (`morceaux: []`, les sprites `fil` et `filV` ne sont plus photographiés). L'effacement ne défait plus les couches toutes ensemble avec un décalage : un seul fil défait la première couche de toute la ligne d'un bout à l'autre (de la droite vers la gauche, du bas vers le haut en colonne), fait demi-tour, défait la suivante en sens inverse, et ainsi de suite (`RANGS` passes l'une après l'autre, `BALAYAGE = 0,82` de la durée, `VIE = 0,16` pour qu'un bout de fil s'éteigne). Le fil se raccorde d'une couche à la suivante au bout de la ligne.
+
+`RANGS` passe de 10 à 5, un par rang de mailles du dessin : à la durée de BS98 (1,3 s d'effacement à « Normal »), 10 passes de 0,13 s ne se suivent pas à l'œil, 5 passes durent 0,21 s chacune. Garder 10 couches demanderait environ 2,6 s d'effacement (0,21 s par passe) ; non fait, la durée de BS98 est gardée.
+
+Mesure, même banc que BS99 (`GRILLE=1 RATE=6`, 412x800, niveau 1, 5 essais), plus longue image / médiane en ms : 1 ligne 133/83, 4 lignes 217/167 (BS99 : 133/83 et 183/167, bruit d'environ ± 50 ms). Pas de nouveau calage. Captures : `captures/bs106-laine-ligne.png` (la ligne à 100, 230, 440, 650, 880 et 1150 ms de l'effacement) et `bs106-laine-colonne.png` (mêmes instants, en deux colonnes).

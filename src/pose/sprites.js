@@ -51,7 +51,6 @@ const RETOUCHES = `
 // - grains : le nuage de poussière du Béton (::after du bloc, teinté de la couleur du bloc) ;
 // - etincelles : les étincelles du Métal (::before du bloc), plus grandes que le bloc : un « grand » sprite, rangé à part.
 // BS96 :
-// - fil, filV : le fil de la Laine (::after du dessin, une fois à plat), teinté de la couleur du bloc ;
 // - copeauxA, copeauxB : les deux volées de copeaux du Bois (::after et ::before du bloc, 10 % de plus en haut et en bas) ;
 // - anneau : l'anneau clair du Bonbon qui gonfle (::after du dessin, son halo déborde du bloc) ;
 // - gouttes : les gouttes du Bonbon qui éclate (::before du bloc, 40 % de plus en haut et en bas, 10 % de côté).
@@ -61,7 +60,7 @@ const RETOUCHES = `
 //   du dessin, avec son ombre qui déborde du bloc) ;
 // - balayage, balayageV : la bande de lumière en biais de la Gemme (::after du bloc, à sa place d'origine, sans la découpe du bloc) ;
 // - etoiles : la gerbe d'étincelles et d'étoiles de la Gemme qui éclate (::after du bloc, 40 % de plus en haut et en bas, 10 % de côté).
-export const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'grains', 'etincelles', 'fil', 'filV', 'copeauxA', 'copeauxB', 'anneau', 'gouttes',
+export const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'grains', 'etincelles', 'copeauxA', 'copeauxB', 'anneau', 'gouttes',
   'eclat', 'eclatV', 'eteint', 'halo', 'balayage', 'balayageV', 'etoiles']
 // BS104 : les styles dont les blocs ne se ressemblent pas tous (le Bois : le fil d'une planche, une case différente de sa voisine). Un bloc a
 // alors `VARIANTES` aspects, choisis d'après sa case (data-variante pour le DOM) ; la planche de sprites en photographie un par variante et par
@@ -74,7 +73,7 @@ export const cleBloc = (couleur, variante = 0) => (variante ? `bloc:${couleur}~$
 
 export const MORCEAUX_SANS_COULEUR = ['poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'etincelles', 'eclat', 'eclatV', 'balayage', 'balayageV']
 // Les morceaux qui débordent de leur bloc, et de combien (en fraction de la case, de chaque côté).
-const DEBORDS = { soudure: 0.2, soudureV: 0.2, fil: 0.15, filV: 0.15, copeauxA: 0.12, copeauxB: 0.12, anneau: 0.3, gouttes: 0.4, halo: 0.35, etoiles: 0.4 }
+const DEBORDS = { soudure: 0.2, soudureV: 0.2, copeauxA: 0.12, copeauxB: 0.12, anneau: 0.3, gouttes: 0.4, halo: 0.35, etoiles: 0.4 }
 const MORCEAUX_GRANDS = ['etincelles']
 
 const imagesEnLigne = new Map() // adresse d'une image du CSS -> son contenu en data:, lu une fois
@@ -169,10 +168,8 @@ function htmlSprite(sorte, couleur, x, y, cellule, colonnes, lignes, variante = 
     case 'moitieBas': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-${sorte}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'soudure': return htmlSprite('fissure', couleur, x, y, cellule)
     case 'soudureV': return htmlSprite('fissureV', couleur, x, y, cellule)
-    // le fil de la Laine et l'anneau du Bonbon : le même élément que la fissure, un ::after du dessin, teinté de la couleur du bloc
-    case 'fil':
+    // l'anneau du Bonbon : le même élément que la fissure, un ::after du dessin, teinté de la couleur du bloc
     case 'anneau': return htmlSprite('fissure', couleur, x, y, cellule)
-    case 'filV': return htmlSprite('fissureV', couleur, x, y, cellule)
     // la bande de lumière du Verre : le même élément que la fissure (un ::after du dessin, allumé)
     case 'eclat': return htmlSprite('fissure', couleur, x, y, cellule)
     case 'eclatV': return htmlSprite('fissureV', couleur, x, y, cellule)
