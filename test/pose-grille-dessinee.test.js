@@ -9,7 +9,7 @@ import { caseVersPixel, pixelVersCase, pasDensite, gabaritPlanche, placeCanvas, 
 import { effetDuStyle, EFFETS, generique } from '../src/pose/effets.js'
 import { bezier, cles, EASE_IN_OUT, hasard, decomposer, melanger, composer, echelle, rotation, translation, biais, IDENTITE } from '../src/pose/effets-commun.js'
 import { regleUtile, MORCEAUX, MORCEAUX_SANS_COULEUR } from '../src/pose/sprites.js'
-import { metal, ETINCELLES_EN_PLUS } from '../src/pose/effet-metal.js'
+import { metal, FILETS_MIN, FILETS_MAX, teinte } from '../src/pose/effet-metal.js'
 import { beton, GRAINS_EN_PLUS } from '../src/pose/effet-beton.js'
 import { laine, RANGS, MAILLES, BALAYAGE, ETALEMENT, VIE } from '../src/pose/effet-laine.js'
 import { bois, ECHARDES_EN_PLUS } from '../src/pose/effet-bois.js'
@@ -250,22 +250,29 @@ test('Métal : la soudure attend le délai de sa case, la plaque ne tombe qu\'ap
   assert.ok(nom(caseEffet(metal, 150, 320, { genre: 'allume', position: 8 }), 'soudure') > 0)
   assert.ok(nom(caseEffet(metal, 150, 320, { genre: 'allume', position: 8, vertical: true }), 'soudureV') > 0)
   assert.equal(nom(caseEffet(metal, 150, 320, { genre: 'allume', position: 8, vertical: true }), 'soudure'), 0)
-  // la plaque : immobile avant 8 % (BS98), puis elle pivote ; après la fin, plus rien (étincelles comprises)
-  const rotations = (r) => r.appels.filter(([k, a]) => k === 'rotate' && a !== 0).length
-  assert.equal(rotations(caseEffet(metal, 15, 260, { position: 0 })), 0)
-  assert.equal(rotations(caseEffet(metal, 150, 260, { position: 0 })), 1)
-  // les étincelles : tracées après les plaques quand la grille le demande (c.apres), tout de suite sinon
+  // la plaque (BS101) : elle chauffe puis se tasse vers son bord bas (échelle verticale décroissante), sans tourner
+  const tasse = (t) => caseEffet(metal, t, 1500, { position: 0 }).appels.filter(([k]) => k === 'scale').map(([, , y]) => y)[0]
+  assert.equal(tasse(10), 1)
+  assert.ok(tasse(600) < tasse(400) && tasse(400) < 1)
+  assert.equal(caseEffet(metal, 600, 1500, { position: 0 }).appels.filter(([k]) => k === 'rotate').length, 0)
+  // les filets : par-dessus les plaques quand la grille le demande (c.apres), pas avant 30 % ; de FILETS_MIN à FILETS_MAX par case
   const apres = []
-  const dessine = caseEffet(metal, 80, 260, { position: 0, apres })
+  caseEffet(metal, 300, 1500, { position: 0, apres })
+  assert.equal(apres.length, 0)
+  caseEffet(metal, 900, 1500, { position: 0, apres })
   assert.equal(apres.length, 1)
-  assert.ok(!dessine.appels.some(([k, x]) => k === 'sprite' && x === 'etincelles'), 'pas tracées avant les autres cases')
-  assert.equal(nom(caseEffet(metal, 80, 260, { position: 0 }), 'etincelles'), 1)
-  assert.equal(caseEffet(metal, 400, 260, { position: 0 }).encore, false)
-  // les traits en plus : un trait par étincelle, toujours pareils
-  const traits = (r) => r.appels.filter(([k]) => k === 'lineTo')
-  assert.equal(traits(caseEffet(metal, 80, 260)).length, ETINCELLES_EN_PLUS)
-  assert.deepEqual(caseEffet(metal, 80, 260).appels, caseEffet(metal, 80, 260).appels)
-  assert.equal(caseEffet(metal, 80, 260).ctx.globalAlpha, 1)
+  const gouttes = (r) => r.appels.filter(([k]) => k === 'arc').length
+  for (let col = 0; col < 10; col++) {
+    const n = gouttes(caseEffet(metal, 900, 1500, { position: 0, col }))
+    assert.ok(n >= FILETS_MIN && n <= 2 * FILETS_MAX, `col ${col} : ${n}`)
+  }
+  assert.deepEqual(caseEffet(metal, 900, 1500).appels, caseEffet(metal, 900, 1500).appels)
+  assert.notDeepEqual(caseEffet(metal, 900, 1500, { col: 5 }).appels, caseEffet(metal, 900, 1500).appels)
+  // le métal chauffe puis refroidit : jaune vif au plus chaud, acier sombre froid
+  assert.equal(teinte(0), 'rgb(70,74,82)')
+  assert.equal(teinte(1), 'rgb(255,240,160)')
+  assert.equal(caseEffet(metal, 3000, 1500, { position: 0 }).encore, false)
+  assert.equal(caseEffet(metal, 900, 1500).ctx.globalAlpha, 1)
 })
 
 test('Béton : la fissure vient en trois pas après le délai de sa case, la dalle s\'écrase sur son bord bas, la poussière a la couleur du bloc', () => {

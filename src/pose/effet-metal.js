@@ -1,31 +1,44 @@
-// L'effacement du Métal dans la grille dessinée (BS95), refait d'après son animation CSS (style.css, « Métal », et pose.css pour la
-// colonne) : mêmes durées, mêmes délais, mêmes courbes.
-// - L'allumage : la plaque vibre (elle monte d'un pixel, redescend d'un demi) pendant qu'un éclair de soudure, un point blanc-jaune
-//   brûlant suivi d'un halo chaud, la parcourt de gauche à droite (de haut en bas pour une colonne), de case en case.
-// - L'effacement : la plaque, détachée, tombe en glissant de côté (pivot : son coin haut gauche) en s'estompant, pendant que des
-//   étincelles jaillissent, grossissent et s'éteignent.
-// La soudure et les étincelles sont les vraies : photographiées avec le CSS du style (src/pose/sprites.js, « soudure », « soudureV »,
-// « etincelles »). En plus du CSS : des étincelles qui filent en laissant une traînée (traits, voir ETINCELLES_EN_PLUS).
+// L'effacement du Métal dans la grille dessinée (BS95, refait en BS101).
+// - L'allumage (BS95, d'après le CSS : style.css, « Métal », et pose.css pour la colonne) : la plaque vibre (elle monte d'un pixel,
+//   redescend d'un demi) pendant qu'un éclair de soudure, un point blanc-jaune brûlant suivi d'un halo chaud, la parcourt de gauche à droite
+//   (de haut en bas pour une colonne), de case en case.
+// - L'effacement (BS101) : le métal fond et coule. La CHAUFFE : la plaque passe de l'acier au rouge sombre, puis à l'orange et au jaune vif,
+//   avec une lueur autour. La FONTE : elle se ramollit, ses arêtes et ses rivets disparaissent sous le métal liquide aux coins de plus en plus
+//   ronds, elle s'affaisse et se tasse vers le bas en s'élargissant un peu. La COULÉE : le métal fondu coule de son bord bas en gouttes et
+//   filets épais et brillants, qui s'étirent, descendent sous la grille et refroidissent (retour au rouge puis à l'acier sombre) en
+//   s'éteignant. De case en case : le décalage de la ligne, et pour chaque case ses filets (nombre, place, épaisseur, vitesse) et un léger
+//   écart de chauffe.
+// La soudure de l'allumage est la vraie : photographiée avec le CSS du style (src/pose/sprites.js, « soudure », « soudureV »). Le rendu en
+// éléments (case d'essai éteinte) garde l'effacement du CSS, partagé avec block-slid.
 
-import { borne, peindre, bezier, cles, hasard, EASE_OUT } from './effets-commun.js'
+import { borne, peindre, cles, hasard, EASE_OUT, EASE_IN, EASE_IN_OUT } from './effets-commun.js'
 
-// metal-chute : cubic-bezier(.5, 0, .9, .6), la plaque ne bouge pas avant 15 % ; metal-etincelles : cubic-bezier(.2, .7, .4, 1).
-// BS98 : sur des effacements de 1,2 s, la plaque restait presque en place plus de la moitié du temps ; le canvas la lâche à 8 % et la fait
-// tomber plus tôt (le rendu en éléments garde le CSS).
-const TENUE = 0.08
-const CHUTE = bezier(0.4, 0, 0.8, 0.7)
-const JAILLIT = bezier(0.2, 0.7, 0.4, 1)
 // L'inset du dessin de la plaque dans son bloc (style.css : inset: 1.5px), en px CSS.
 const INSET = 1.5
-
-// Les étincelles de plus qu'au CSS, lancées de la fente de la plaque : pas de fichier, pas de sprite, des traits de deux ou trois
-// pixels. Mis à 0 pour retrouver exactement le CSS.
-export const ETINCELLES_EN_PLUS = 6
-const COULEURS_ETINCELLES = ['#fff6c0', '#ffd34d', '#ff9a1a']
+// Les temps de l'effacement, en part de sa durée : la chauffe, la fonte (la plaque s'affaisse), la flaque qui se vide dans les filets, la
+// coulée (les filets partent, puis refroidissent et s'éteignent).
+const CHAUFFE = [0, 0.32]
+const FONTE = [0.2, 0.6]
+const VIDAGE = [0.55, 0.85]
+const COULEE = 0.3
+const REFROIDIT = [0.62, 1]
+const ETEINT = [0.86, 1]
+// Les filets par case (de FILETS_MIN à FILETS_MAX), et jusqu'où descend leur goutte, en côtés de case.
+export const FILETS_MIN = 2
+export const FILETS_MAX = 4
+const DESCENTE = [1.6, 2.6]
+// Les teintes du métal selon sa chaleur (0 : acier froid ; 1 : jaune presque blanc).
+const CHALEUR = [
+  [0, [70, 74, 82]],
+  [0.3, [122, 22, 10]],
+  [0.55, [214, 66, 14]],
+  [0.8, [255, 154, 26]],
+  [1, [255, 240, 160]],
+]
 
 export const metal = {
   nom: 'metal',
-  morceaux: ['soudure', 'soudureV', 'etincelles'],
+  morceaux: ['soudure', 'soudureV'],
 
   allume(c) {
     const { ctx, duree, densite } = c
@@ -64,93 +77,147 @@ export const metal = {
   },
 
   efface(c) {
-    const { ctx, duree, densite } = c
-    const p = c.t / duree
+    const { duree } = c
+    // Le décalage de case en case, le long de la ligne (de la colonne).
     const delai = (c.position / c.cols) * duree * 0.15
-    const q = (c.t - delai) / duree
-    const alpha = ctx.globalAlpha
-    // La plaque : immobile jusqu'à 8 % du temps (TENUE), puis elle glisse de 18 % de sa largeur et chute de 120 % de sa hauteur en pivotant
-    // de 9° autour de son coin haut gauche, en s'estompant.
-    const u = p <= TENUE ? 0 : CHUTE((p - TENUE) / (1 - TENUE))
-    if (p < 1 && u < 1) {
-      const plaque = c.cote - 2 * INSET * densite
-      const ox = c.x + INSET * densite
-      const oy = c.y + INSET * densite
-      ctx.save()
-      ctx.globalAlpha = alpha * (1 - u)
-      ctx.translate(ox + 0.18 * plaque * u, oy + 1.2 * plaque * u)
-      ctx.rotate((9 * u * Math.PI) / 180)
-      ctx.translate(-ox, -oy)
-      peindre(ctx, c.planche, c.sprite(`bloc:${c.couleur}`), c.x, c.y)
-      ctx.restore()
-      ctx.globalAlpha = alpha
-    }
-    // Les étincelles, par-dessus toutes les plaques (z-index 2 au CSS) : elles se tracent quand les plaques de la ligne sont faites.
-    if (q > 0 && q < 1) {
-      const trace = () => etincelles(c, q)
+    const p = (c.t - delai) / duree
+    if (p >= 1) return false
+    plaque(c, borne(p))
+    // Les filets, par-dessus toutes les plaques : ils coulent sur les cases du dessous et hors de la grille.
+    if (p > COULEE) {
+      const trace = () => filets(c, p)
       if (c.apres) c.apres.push(trace)
       else trace()
     }
-    return c.t < duree + delai
+    return true
   },
 }
 
-// metal-etincelles : le nuage grossit de .35 à 1,3 fois en descendant de 10 % de sa hauteur ; son opacité monte à 1 à 15 % du temps puis
-// retombe à 0.
-function etincelles(c, q) {
-  const { ctx } = c
-  const e = JAILLIT(q)
-  const opacite = cles([{ a: 0, v: 0 }, { a: 0.15, v: 1 }, { a: 1, v: 0 }], q, JAILLIT)
+const phase = ([a, b], p) => borne((p - a) / (b - a))
+
+// La teinte du métal à la chaleur k, en rgb().
+export function teinte(k) {
+  k = borne(k)
+  let i = 1
+  while (i < CHALEUR.length - 1 && CHALEUR[i][0] < k) i++
+  const [a, ca] = CHALEUR[i - 1]
+  const [b, cb] = CHALEUR[i]
+  const e = (k - a) / (b - a)
+  return `rgb(${ca.map((v, n) => Math.round(v + (cb[n] - v) * e)).join(',')})`
+}
+
+// Un rectangle aux coins arrondis, ajouté au chemin courant.
+function arrondi(ctx, x, y, l, h, r) {
+  r = Math.max(0, Math.min(r, l / 2, h / 2))
+  ctx.moveTo(x + r, y)
+  ctx.arcTo(x + l, y, x + l, y + h, r)
+  ctx.arcTo(x + l, y + h, x, y + h, r)
+  ctx.arcTo(x, y + h, x, y, r)
+  ctx.arcTo(x, y, x + l, y, r)
+  ctx.closePath()
+}
+
+// La plaque qui chauffe, fond et se vide : le dessin du repos, tassé vers son bord bas, sous un métal liquide de plus en plus opaque et
+// arrondi, qui finit en flaque et se vide dans les filets.
+function plaque(c, p) {
+  const { ctx, densite, ligne, col } = c
   const alpha = ctx.globalAlpha
+  const ecart = 0.06 * (hasard(ligne, col, 7) - 0.5) // chaque case chauffe un peu avant ou après sa voisine
+  const h = EASE_OUT(phase(CHAUFFE, p + ecart))
+  const f = EASE_IN_OUT(phase(FONTE, p + ecart))
+  const v = EASE_IN(phase(VIDAGE, p))
+  const cote = c.cote - 2 * INSET * densite
+  const bas = c.y + INSET * densite + cote
   const cx = c.x + c.cote / 2
-  const cy = c.y + c.cote / 2
-  if (opacite > 0) {
-    const s = c.sprite('etincelles')
-    const echelle = 0.35 + (1.3 - 0.35) * e
+  // La flaque : sa hauteur tombe à 30 % pendant la fonte, puis à rien pendant le vidage ; sa largeur gagne 10 %, puis se resserre.
+  const haut = cote * (1 - 0.7 * f) * (1 - v)
+  const large = cote * (1 + 0.1 * f - 0.25 * v)
+  if (haut < 0.5) return
+  // La lueur, autour : un halo de la teinte, plus large que la plaque.
+  if (h > 0) {
+    const m = 0.14 * cote * h
+    ctx.globalAlpha = alpha * 0.28 * h * (1 - v)
+    ctx.fillStyle = teinte(0.5 + 0.5 * h)
+    ctx.beginPath()
+    arrondi(ctx, cx - large / 2 - m, bas - haut - m, large + 2 * m, haut + 2 * m, 0.2 * cote + m)
+    ctx.fill()
+  }
+  // Le dessin du repos, tassé vers le bas ; il disparaît sous le liquide à la fin de la fonte.
+  if (f < 1) {
+    ctx.globalAlpha = alpha
     ctx.save()
-    ctx.globalAlpha = alpha * opacite
-    ctx.translate(cx, cy)
-    ctx.scale(echelle, echelle)
-    ctx.translate(0, 0.1 * 2.2 * c.cote * e)
-    ctx.translate(-cx, -cy)
-    ctx.drawImage(c.planche, s.x, s.y, s.l, s.h, c.x + s.dx, c.y + s.dy, s.l, s.h)
+    ctx.translate(cx, bas)
+    ctx.scale(large / cote, haut / cote)
+    ctx.translate(-cx, -bas)
+    peindre(ctx, c.planche, c.sprite(`bloc:${c.couleur}`), c.x, c.y)
     ctx.restore()
   }
-  if (ETINCELLES_EN_PLUS > 0) traits(c, q, cx, cy)
+  // Le métal chauffé : une couche de sa teinte, de plus en plus opaque, aux coins de plus en plus ronds (les arêtes et les rivets s'effacent).
+  const couvre = Math.min(1, 0.75 * h + 0.6 * f)
+  if (couvre > 0) {
+    ctx.globalAlpha = alpha * couvre
+    ctx.fillStyle = teinte(0.15 + 0.85 * h - 0.1 * v)
+    ctx.beginPath()
+    arrondi(ctx, cx - large / 2, bas - haut, large, haut, (0.04 + 0.4 * f) * cote)
+    ctx.fill()
+    // Le reflet du liquide : une bande claire en haut de la flaque.
+    if (f > 0 && v < 1) {
+      ctx.globalAlpha = alpha * 0.6 * f * (1 - v)
+      ctx.fillStyle = teinte(1)
+      ctx.beginPath()
+      arrondi(ctx, cx - large * 0.3, bas - haut * 0.88, large * 0.45, Math.max(1, haut * 0.14), haut * 0.07)
+      ctx.fill()
+    }
+  }
   ctx.globalAlpha = alpha
 }
 
-// Les traits d'étincelles : chacun part de la fente de la plaque (à mi-hauteur), file dans sa direction en retombant, s'éteint avant la
-// fin. Une couleur, un tracé : le nombre d'appels ne dépend pas du nombre d'étincelles. Les trajectoires viennent de hasard(ligne, col).
-function traits(c, q, cx, cy) {
-  const { ctx, ligne, col, cote, densite } = c
-  const fade = Math.max(0, 1 - 1.15 * q)
-  if (fade <= 0) return
-  const e = JAILLIT(q)
+// Les filets de métal fondu : chacun part du bord bas de la plaque, à son heure, s'étire en tombant de plus en plus vite (sa tête, une goutte
+// plus grosse que le filet), se détache de la plaque quand elle s'est vidée, puis refroidit et s'éteint. Deux tracés par filet : le corps
+// (sa teinte dépend de son âge) et le reflet de la goutte.
+function filets(c, p) {
+  const { ctx, densite, ligne, col } = c
   const alpha = ctx.globalAlpha
-  const epais = Math.max(1, Math.round(densite))
-  ctx.lineWidth = epais
-  ctx.lineCap = 'round'
-  for (let k = 0; k < COULEURS_ETINCELLES.length; k++) {
+  const cote = c.cote - 2 * INSET * densite
+  const bas = c.y + INSET * densite + cote
+  const n = FILETS_MIN + Math.floor(hasard(ligne, col, 11) * (FILETS_MAX - FILETS_MIN + 1))
+  const froid = phase(REFROIDIT, p)
+  const eteint = 1 - phase(ETEINT, p)
+  const chute = phase([0.7, 1], p) ** 2
+  for (let i = 0; i < n; i++) {
+    const h1 = hasard(ligne, col, 20 + i)
+    const h2 = hasard(ligne, col, 40 + i)
+    const h3 = hasard(ligne, col, 60 + i)
+    const depart = COULEE + 0.18 * h2
+    const g = borne((p - depart) / (1 - depart))
+    if (g <= 0) continue
+    // La place du filet : réparti sur la largeur, un peu décalé.
+    const x = c.x + c.cote * ((i + 0.5) / n + (h1 - 0.5) * (0.6 / n))
+    const epais = cote * (0.15 + 0.1 * h3)
+    const tete = bas + cote * (DESCENTE[0] + (DESCENTE[1] - DESCENTE[0]) * h2) * g * g
+    // La queue reste à la plaque tant qu'elle se vide, puis le filet tombe tout entier.
+    const queue = Math.min(tete, bas - epais * 0.5 + cote * 1.4 * chute)
+    const rayon = epais * (0.75 + 0.4 * g)
+    ctx.globalAlpha = alpha * eteint
+    ctx.fillStyle = teinte(1 - 0.25 * g - 0.75 * froid)
     ctx.beginPath()
-    for (let i = k; i < ETINCELLES_EN_PLUS; i += COULEURS_ETINCELLES.length) {
-      const h1 = hasard(ligne, col, 30 + i)
-      const h2 = hasard(ligne, col, 50 + i)
-      const angle = -Math.PI * (0.1 + 0.8 * h1) // vers le haut et les côtés
-      const vitesse = cote * (0.6 + 0.9 * h2)
-      const x = cx + Math.cos(angle) * vitesse * e
-      const y = cy + Math.sin(angle) * vitesse * e + cote * 0.9 * q * q
-      // La traîne : là où l'étincelle était un instant plus tôt.
-      const e0 = JAILLIT(Math.max(0, q - 0.08))
-      const q0 = Math.max(0, q - 0.08)
-      const x0 = cx + Math.cos(angle) * vitesse * e0
-      const y0 = cy + Math.sin(angle) * vitesse * e0 + cote * 0.9 * q0 * q0
-      ctx.moveTo(x0, y0)
-      ctx.lineTo(x, y)
+    // Le filet s'amincit vers le haut, la goutte est en bas.
+    ctx.moveTo(x - epais * 0.35, queue)
+    ctx.lineTo(x + epais * 0.35, queue)
+    ctx.lineTo(x + epais * 0.5, tete)
+    ctx.lineTo(x - epais * 0.5, tete)
+    ctx.closePath()
+    ctx.moveTo(x + rayon, tete)
+    ctx.arc(x, tete, rayon, 0, 2 * Math.PI)
+    ctx.fill()
+    // Le reflet brillant, tant que le métal est chaud.
+    if (froid < 1) {
+      ctx.globalAlpha = alpha * eteint * 0.7 * (1 - froid)
+      ctx.fillStyle = teinte(1)
+      ctx.beginPath()
+      ctx.arc(x - rayon * 0.3, tete - rayon * 0.3, rayon * 0.32, 0, 2 * Math.PI)
+      ctx.fill()
     }
-    ctx.strokeStyle = COULEURS_ETINCELLES[k]
-    ctx.globalAlpha = alpha * fade
-    ctx.stroke()
   }
   ctx.globalAlpha = alpha
 }
