@@ -45,6 +45,11 @@ export const PALETTE = Object.freeze([
   { id: 'anthracite', nom: 'Anthracite', valeur: '#2c2c34' },
 ].map(Object.freeze))
 
+// La teinte « bois naturel » du Bois (BS104) : le bois sans peinture, beige miel. Elle n'est PAS dans la palette ni dans la liste de choix, et
+// le tirage des couleurs ne la connaît pas : seul le Bois la dessine (style.css, « Bois » : sa valeur, du blanc, est une lasure incolore qui laisse
+// le bois miel tel quel), et les autres styles ne la photographient pas. Ce qu'y ajouter pour qu'on la tire : voir le journal de BS104.
+export const BOIS_NATUREL = Object.freeze({ id: 'bois-naturel', nom: 'Bois naturel', valeur: '#ffffff' })
+
 // Les trois façons de colorer une pièce.
 export const MODE_UNIE = 'unie'
 export const MODE_PAR_PIECE = 'par-piece'

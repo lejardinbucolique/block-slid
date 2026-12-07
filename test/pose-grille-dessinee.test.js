@@ -12,7 +12,7 @@ import { regleUtile, MORCEAUX, MORCEAUX_SANS_COULEUR } from '../src/pose/sprites
 import { metal, FILETS_MIN, FILETS_MAX, teinte } from '../src/pose/effet-metal.js'
 import { beton, GRAINS_EN_PLUS } from '../src/pose/effet-beton.js'
 import { laine, RANGS, MAILLES, BALAYAGE, ETALEMENT, VIE } from '../src/pose/effet-laine.js'
-import { bois, ECHARDES_EN_PLUS } from '../src/pose/effet-bois.js'
+import { bois, decouper as decouperBois, MORCEAUX_MIN as BOIS_MIN, MORCEAUX_MAX as BOIS_MAX, ROTATION_MORCEAUX, CRAQUE } from '../src/pose/effet-bois.js'
 import { bonbon, FILETS_MIN as FILETS_BONBON_MIN, FILETS_MAX as FILETS_BONBON_MAX } from '../src/pose/effet-bonbon.js'
 import { papier, contour, trajet, POINTS } from '../src/pose/effet-papier.js'
 import { verre, ECLATS_MIN, ECLATS_MAX, ESQUILLES, SCINTILLEMENTS, ROTATION_ECLATS } from '../src/pose/effet-verre.js'
@@ -181,7 +181,7 @@ function fauxCanvas() {
     restore() { [etat.globalAlpha, etat.globalCompositeOperation] = pile.pop() },
   }
   const ctx = new Proxy(etat, {
-    get: (o, k) => (k in o ? o[k] : (...a) => { appels.push([k, ...a]) }),
+    get: (o, k) => (k in o ? o[k] : k === 'createLinearGradient' ? () => ({ addColorStop() {} }) : (...a) => { appels.push([k, ...a]) }),
     set: (o, k, v) => { o[k] = v; return true },
   })
   return { ctx, appels }
@@ -341,22 +341,60 @@ test('Laine : le fil attend le délai de sa case, puis le tricot se détricote c
   assert.equal(MAILLES, 5)
 })
 
-test('Bois : la fente attend le délai de sa case, les copeaux passent sous et sur la planche, les échardes d\'un seul tracé', () => {
+test('Bois : la fente attend le délai de sa case ; à l\'effacement la planche craque entière, puis se rompt en 2 ou 3 morceaux qui tombent', () => {
   const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
   // case 8 : délai 8/10 × 320 × .4 = 102 ms
   assert.equal(nom(caseEffet(bois, 100, 320, { genre: 'allume', position: 8 }), 'fissure'), 0)
   assert.equal(nom(caseEffet(bois, 150, 320, { genre: 'allume', position: 8 }), 'fissure'), 1)
   assert.equal(nom(caseEffet(bois, 150, 320, { genre: 'allume', position: 8, vertical: true }), 'fissureV'), 1)
-  // l'ordre des tracés à l'effacement : copeaux B (sous), planche, copeaux A (sur)
-  const ordre = caseEffet(bois, 100, 260).appels.filter(([k]) => k === 'sprite').map(([, x]) => x)
-  assert.deepEqual(ordre, ['copeauxB:#c33', 'bloc:#c33', 'copeauxA:#c33'])
-  // au tout début les copeaux sont transparents : seule la planche se dessine
-  assert.ok(!caseEffet(bois, 0, 260).appels.some(([k, x]) => k === 'sprite' && x.startsWith('copeaux')))
-  const hauteurs = [20, 80, 150, 220].map((t) => caseEffet(bois, t, 260).appels.filter(([k]) => k === 'scale').map(([, , y]) => y).find((y) => y !== undefined && y !== 1))
-  for (let i = 1; i < hauteurs.length; i++) assert.ok(hauteurs[i] < hauteurs[i - 1], `planche de plus en plus plate : ${hauteurs}`)
-  assert.equal(caseEffet(bois, 100, 260).appels.filter(([k]) => k === 'lineTo').length, ECHARDES_EN_PLUS)
-  assert.equal(caseEffet(bois, 100, 260).ctx.globalAlpha, 1)
-  assert.equal(caseEffet(bois, 300, 260).encore, false)
+  // la craque (case 4 : délai 4/10 × 1500 × .18 = 108 ms, durée du reste 1230 ms) : la planche entière, une seule fois, sans découpe
+  const craque = caseEffet(bois, 108 + 0.1 * 1230, 1500)
+  assert.equal(nom(craque, 'bloc:#c33'), 1)
+  assert.equal(craque.appels.filter(([k]) => k === 'clip').length, 0)
+  assert.ok(craque.appels.some(([k]) => k === 'stroke'), 'les lignes de rupture s\'ouvrent')
+  // la rupture : un morceau par découpe, chacun tracé (rempli, ses veines, son contour) et tourné, sans copie de sprite
+  const apres = caseEffet(bois, 108 + 0.5 * 1230, 1500)
+  const morceaux = decouperBois({ ligne: 9, col: 4, graine: 0 }).morceaux.length
+  assert.ok(morceaux >= BOIS_MIN && morceaux <= BOIS_MAX)
+  assert.ok(apres.appels.filter(([k]) => k === 'fill').length >= 1, 'les morceaux se remplissent (une fois par teinte)')
+  assert.equal(apres.appels.filter(([k]) => k === 'drawImage').length, 0)
+  assert.equal(apres.appels.filter(([k]) => k === 'rotate' || k === 'clip').length, 0, 'sommets tournés à la main : pas de transformation du canvas')
+  assert.equal(ROTATION_MORCEAUX, 1)
+  // le dessin de la planche entière s'éteint sous les morceaux dans les premiers instants de la rupture
+  assert.equal(nom(caseEffet(bois, 108 + (CRAQUE + 0.02) * 1230, 1500), 'bloc:#c33'), 1)
+  // alpha rendu tel qu'il était, fini à la durée ; avant son délai la planche attend entière
+  assert.equal(apres.ctx.globalAlpha, 1)
+  assert.equal(caseEffet(bois, 1500, 1500, { position: 4 }).encore, false)
+  assert.equal(nom(caseEffet(bois, 0, 1500, { position: 9 }), 'bloc:#c33'), 1)
+  // quand la case est dessinée avec les autres (c.apres), les morceaux attendent le tracé final
+  const attente = []
+  const avecApres = caseEffet(bois, 108 + 0.5 * 1230, 1500, { apres: attente })
+  assert.equal(avecApres.appels.filter(([k]) => k === 'fill').length, 0)
+  assert.equal(attente.length, 1)
+  assert.deepEqual(caseEffet(bois, 700, 1500).appels, caseEffet(bois, 700, 1500).appels)
+})
+
+test('Bois : la cassure d\'une case est tirée pour elle et pour le coup, de 2 ou 3 morceaux qui recouvrent la planche sans se recouvrir', () => {
+  const aire = (poly) => Math.abs(poly.reduce((s, p, i) => s + p[0] * poly[(i + 1) % poly.length][1] - poly[(i + 1) % poly.length][0] * p[1], 0)) / 2
+  const genres = new Set()
+  const formes = new Set()
+  for (let graine = 0; graine < 60; graine++) {
+    const d = decouperBois({ ligne: 3, col: 5, graine })
+    genres.add(d.genre)
+    assert.ok(d.morceaux.length >= BOIS_MIN && d.morceaux.length <= BOIS_MAX, `${d.genre} : ${d.morceaux.length} morceaux`)
+    // le bloc grossi de 4 % de chaque côté : (1,08)² d'aire, entièrement couvert par les morceaux
+    const total = d.morceaux.reduce((s, m) => s + aire(m.poly), 0)
+    assert.ok(Math.abs(total - 1.08 * 1.08) < 1e-6, `aire ${total} (${d.genre})`)
+    for (const m of d.morceaux) assert.ok(aire(m.poly) > 0.04, 'pas de miette')
+    assert.ok(d.fibres.length > 0 && d.coupes.length >= 1)
+    formes.add(JSON.stringify(d.morceaux[0].poly))
+  }
+  assert.deepEqual([...genres].sort(), ['fil', 'mixte', 'travers'])
+  assert.equal(formes.size, 60, 'une cassure différente d\'un coup à l\'autre')
+  // la même case, le même coup : toujours la même cassure
+  assert.deepEqual(decouperBois({ ligne: 3, col: 5, graine: 7 }).morceaux[0].poly, decouperBois({ ligne: 3, col: 5, graine: 7 }).morceaux[0].poly)
+  assert.notDeepEqual(decouperBois({ ligne: 3, col: 5, graine: 7 }).morceaux[0].poly, decouperBois({ ligne: 3, col: 6, graine: 7 }).morceaux[0].poly)
+  assert.ok(CRAQUE > 0 && CRAQUE < 0.5)
 })
 
 test('Bonbon : l\'anneau naît sans délai pendant que la bulle gonfle ; à l\'effacement il se tasse sous un sirop et dégouline en filets qui passent par-dessus la grille', () => {
@@ -658,4 +696,45 @@ test('écran : la case d\'essai, éteinte par défaut, branche la grille dessin�
   const css = lire('src/pose/pose.css')
   assert.match(css, /#pose\.grille-dessinee #pose-grille \.pose-case > \.pose-bloc,/)
   assert.match(css, /#pose \.pose-dessin \{ position: absolute; display: none;/)
+})
+
+// --- Le fil du Bois (BS104) ------------------------------------------------------------------------
+
+test('Bois : un bloc a 5 aspects, jamais le même que celui de sa case voisine (en ligne, en colonne, en diagonale), seul le Bois en a', async () => {
+  const { VARIANTES, variantesDe, varianteDe, cleBloc } = await import('../src/pose/sprites.js')
+  assert.equal(variantesDe('bois'), VARIANTES)
+  for (const s of ['uni', 'laine', 'beton', 'bonbon', 'papier', 'metal', 'verre', 'marbre', 'neon', 'gemme']) assert.equal(variantesDe(s), 1, s)
+  const vus = new Set()
+  for (let l = 0; l < 10; l++) {
+    for (let c = 0; c < 10; c++) {
+      const v = varianteDe(l, c)
+      assert.ok(Number.isInteger(v) && v >= 0 && v < VARIANTES)
+      vus.add(v)
+      for (const [dl, dc] of [[0, 1], [1, 0], [1, 1], [1, -1]]) {
+        if (l + dl < 10 && c + dc >= 0 && c + dc < 10) assert.notEqual(varianteDe(l + dl, c + dc), v, `(${l},${c}) et sa voisine (${l + dl},${c + dc})`)
+      }
+    }
+  }
+  assert.equal(vus.size, VARIANTES)
+  // la variante 0 garde la clé d'avant ; les autres s'y ajoutent
+  assert.equal(cleBloc('#c33'), 'bloc:#c33')
+  assert.equal(cleBloc('#c33', 0), 'bloc:#c33')
+  assert.equal(cleBloc('#c33', 3), 'bloc:#c33~3')
+})
+
+test('Bois : la teinte « bois naturel » est à part, ni dans la palette ni dans la liste de choix, et le tirage des couleurs ne la connaît pas', async () => {
+  const { BOIS_NATUREL, PALETTE, LISTE, couleursDePieces, couleursDepart } = await import('../src/pose/couleurs.js')
+  assert.equal(BOIS_NATUREL.id, 'bois-naturel')
+  assert.ok(!PALETTE.some((c) => c.id === BOIS_NATUREL.id || c.valeur === BOIS_NATUREL.valeur))
+  assert.ok(!LISTE.some((e) => e.couleur === BOIS_NATUREL.id))
+  assert.equal(PALETTE.length, 20)
+  assert.equal(LISTE.length, 22)
+  // sur un tour entier de la liste et au hasard, jamais tirée
+  let etat = couleursDepart()
+  const vues = new Set()
+  for (let i = 0; i < 30; i++) {
+    for (const p of couleursDePieces(etat, [1, 2, 3], () => 0.37 + i / 97)) vues.add(p.couleur)
+    etat = { entree: (etat.entree + 1) % LISTE.length, avances: etat.avances + 1 }
+  }
+  assert.ok(!vues.has(BOIS_NATUREL.id))
 })

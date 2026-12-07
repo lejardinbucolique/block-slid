@@ -63,6 +63,15 @@ const RETOUCHES = `
 // - etoiles : la gerbe d'étincelles et d'étoiles de la Gemme qui éclate (::after du bloc, 40 % de plus en haut et en bas, 10 % de côté).
 export const MORCEAUX = ['moitieHaut', 'moitieBas', 'poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'grains', 'etincelles', 'fil', 'filV', 'copeauxA', 'copeauxB', 'anneau', 'gouttes',
   'eclat', 'eclatV', 'eteint', 'halo', 'balayage', 'balayageV', 'etoiles']
+// BS104 : les styles dont les blocs ne se ressemblent pas tous (le Bois : le fil d'une planche, une case différente de sa voisine). Un bloc a
+// alors `VARIANTES` aspects, choisis d'après sa case (data-variante pour le DOM) ; la planche de sprites en photographie un par variante et par
+// couleur (clés « bloc:<couleur>~<variante> », la variante 0 gardant la clé « bloc:<couleur> »).
+export const VARIANTES = 5
+export const variantesDe = (style) => (style === 'bois' ? VARIANTES : 1)
+// La variante du bloc de la case (ligne, col) : deux cases voisines, en ligne, en colonne ou en diagonale, n'ont jamais la même.
+export const varianteDe = (ligne, col) => (((ligne + col * 2) % VARIANTES) + VARIANTES) % VARIANTES
+export const cleBloc = (couleur, variante = 0) => (variante ? `bloc:${couleur}~${variante}` : `bloc:${couleur}`)
+
 export const MORCEAUX_SANS_COULEUR = ['poussiere', 'fissure', 'fissureV', 'soudure', 'soudureV', 'etincelles', 'eclat', 'eclatV', 'balayage', 'balayageV']
 // Les morceaux qui débordent de leur bloc, et de combien (en fraction de la case, de chaque côté).
 const DEBORDS = { soudure: 0.2, soudureV: 0.2, fil: 0.15, filV: 0.15, copeauxA: 0.12, copeauxB: 0.12, anneau: 0.3, gouttes: 0.4, halo: 0.35, etoiles: 0.4 }
@@ -150,12 +159,12 @@ export async function cssDuStyle(doc, style) {
 
 // Le HTML d'un sprite à sa place dans la planche, avec ce que portent les blocs de la grille (data-largeur : un bloc d'une case, comme
 // ceux de creerBloc dans ecran.js ; le Métal y met un rivet au lieu de quatre). (x, y) : le coin du bloc (la case et sa marge de 1 px), en px CSS.
-function htmlSprite(sorte, couleur, x, y, cellule, colonnes, lignes) {
+function htmlSprite(sorte, couleur, x, y, cellule, colonnes, lignes, variante = 0) {
   const place = (dx, dy, l, h) => `position:absolute;margin:0;left:${x + dx}px;top:${y + dy}px;width:${l}px;height:${h}px`
   const cote = cellule - 2
   switch (sorte) {
     case 'vide': return `<div class="pose-case" style="${place(1, 1, cote, cote)}"></div>`
-    case 'bloc': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
+    case 'bloc': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc" data-largeur="1" data-variante="${variante}" style="--couleur:${couleur}"><i></i></div></div>`
     case 'moitieHaut':
     case 'moitieBas': return `<div class="pose-case occupee" style="${place(1, 1, cote, cote)};background:none"><div class="pose-bloc efface sprite-${sorte}" data-largeur="1" style="--couleur:${couleur}"><i></i></div></div>`
     case 'soudure': return htmlSprite('fissure', couleur, x, y, cellule)
@@ -191,10 +200,10 @@ const planches = new Map() // clé (style, case, densité, demandes) -> promesse
 const PLANCHES_GARDEES = 3
 
 // La planche d'un style : { canvas, sprites: Map(clé -> { x, y, l, h, marge }) }, en pixels de l'écran. Les clés : « vide »,
-// « ombre », « bandeLigne », « bandeColonne », « bloc:<couleur> », et pour chaque morceau demandé « <morceau>:<couleur> ».
+// « ombre », « bandeLigne », « bandeColonne », « bloc:<couleur> » (et « bloc:<couleur>~<variante> » pour un style à variantes), et pour chaque morceau demandé « <morceau>:<couleur> ».
 // `variables` : les propriétés posées sur #pose par ecran.js (--cell, --cols...), que les textures lisent.
 export function planche({ doc = document, style, cellule, densite, couleurs, morceaux = [], variables = '', colonnes = 10, lignes = 10 }) {
-  const cle = [style, cellule, densite, morceaux.join('+'), couleurs.length].join('|')
+  const cle = [style, cellule, densite, morceaux.join('+'), couleurs.length, variantesDe(style)].join('|')
   if (!planches.has(cle)) {
     const p = photographier({ doc, style, cellule, densite, couleurs, morceaux, variables, colonnes, lignes })
     p.catch(() => planches.delete(cle))
@@ -206,7 +215,8 @@ export function planche({ doc = document, style, cellule, densite, couleurs, mor
 
 async function photographier({ doc, style, cellule, densite, couleurs, morceaux, variables, colonnes, lignes }) {
   const demandes = [{ cle: 'vide', sorte: 'vide' }, { cle: 'ombre', sorte: 'ombre' }]
-  for (const c of couleurs) demandes.push({ cle: `bloc:${c}`, sorte: 'bloc', couleur: c })
+  const variantes = variantesDe(style)
+  for (const c of couleurs) for (let v = 0; v < variantes; v++) demandes.push({ cle: cleBloc(c, v), sorte: 'bloc', couleur: c, variante: v })
   for (const m of morceaux) {
     if (MORCEAUX_SANS_COULEUR.includes(m)) demandes.push({ cle: m, sorte: m, couleur: couleurs[0] })
     else for (const c of couleurs) demandes.push({ cle: `${m}:${c}`, sorte: m, couleur: c })
@@ -224,7 +234,7 @@ async function photographier({ doc, style, cellule, densite, couleurs, morceaux,
   // Les morceaux d'effet tiennent dans leur bloc : découpés au ras, ils coûtent deux fois moins à copier, à chaque image.
   petits.forEach((d, i) => {
     const { x, y } = g.cases[i]
-    html += htmlSprite(d.sorte, d.couleur, x + g.marge, y + g.marge, cellule)
+    html += htmlSprite(d.sorte, d.couleur, x + g.marge, y + g.marge, cellule, colonnes, lignes, d.variante)
     const r = d.sorte === 'ombre' ? 0 : d.sorte in DEBORDS ? rogneDebord(d.sorte) : MORCEAUX.includes(d.sorte) ? g.margeDev : rogne
     sprites.set(d.cle, { x: Math.round(x * densite) + r, y: Math.round(y * densite) + r, l: g.caseDev - 2 * r, h: g.caseDev - 2 * r, marge: g.margeDev - r })
   })
@@ -262,7 +272,7 @@ async function photographier({ doc, style, cellule, densite, couleurs, morceaux,
     // entière du foreignObject (des images de 50 à 150 ms sur le PC ralenti).
     const fige = typeof createImageBitmap === 'function' ? await createImageBitmap(canvas) : canvas
     // `duree` : ce qu'a coûté la photographie (lecture du CSS, image, dessin), en ms, pour le journal des incidents.
-    return { canvas: fige, sprites, style, cellule, densite, duree: Math.round(performance.now() - debut) }
+    return { canvas: fige, sprites, style, cellule, densite, variantes, duree: Math.round(performance.now() - debut) }
   } finally {
     URL.revokeObjectURL(adresse)
   }

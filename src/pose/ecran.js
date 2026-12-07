@@ -56,6 +56,8 @@ import {
 } from './index.js'
 import { creerFond } from './fond.js'
 import { creerGrilleDessinee } from './grille-dessinee.js'
+import { varianteDe } from './sprites.js'
+import { BOIS_NATUREL } from './couleurs.js'
 import { VITESSES, dureesEffacement } from './vitesse-effacement.js'
 import { JEU_BLOCK_POSE, JEUX } from '../jeux.js'
 import {
@@ -163,7 +165,7 @@ const ENGRENAGE = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M19.4 13
 const CROIX = '<svg viewBox="0 0 24 24" aria-hidden="true"><path d="M5 5l14 14M19 5L5 19" /></svg>'
 const icone = (sorte) => `<svg viewBox="0 0 24 24" aria-hidden="true">${BONUS[sorte].icone}</svg>`
 
-const VALEUR_COULEUR = Object.freeze(Object.fromEntries(PALETTE.map((c) => [c.id, c.valeur])))
+const VALEUR_COULEUR = Object.freeze({ ...Object.fromEntries(PALETTE.map((c) => [c.id, c.valeur])), [BOIS_NATUREL.id]: BOIS_NATUREL.valeur })
 const couleurDe = (id) => VALEUR_COULEUR[id] ?? '#8a8a8a'
 
 const $ = (id) => document.getElementById(id)
@@ -461,10 +463,11 @@ export async function demarrerJeu() {
   // porte la couleur et l'état d'une animation) et le dessin (<i>), que les styles de style.css
   // habillent à l'identique dans les deux jeux (pose.css leur donne les variables qu'ils lisent).
   // `petit` : une pièce de la main ou de l'aperçu, qui prend la variante réduite des styles.
-  function creerBloc(petit = false) {
+  function creerBloc(petit = false, variante = 0) {
     const bloc = document.createElement('div')
     bloc.className = petit ? 'pose-bloc a1' : 'pose-bloc'
     bloc.dataset.largeur = '1'
+    bloc.dataset.variante = String(variante) // le fil du Bois : un aspect par case (style.css, « Bois »)
     bloc.append(document.createElement('i'))
     return bloc
   }
@@ -474,7 +477,7 @@ export async function demarrerJeu() {
     for (let k = 0; k < REGLAGES.colonnes; k++) {
       const el = document.createElement('div')
       el.className = 'pose-case'
-      const bloc = creerBloc()
+      const bloc = creerBloc(false, varianteDe(l, k))
       el.append(bloc)
       grilleEl.append(el)
       cases.push({ el, bloc })
@@ -733,7 +736,7 @@ export async function demarrerJeu() {
       el.style.setProperty('--ch', cote)
     }
     p.cases.forEach((c, i) => {
-      const bloc = creerBloc(petit)
+      const bloc = creerBloc(petit, varianteDe(c.ligne + enMain.id.length * 3, c.col + i))
       bloc.style.gridArea = `${c.ligne + 1} / ${c.col + 1}`
       bloc.style.setProperty('--couleur', couleurDe(enMain.couleurs?.[i] ?? enMain.couleur))
       if (enMain.surprise && enMain.surprise.ligne === c.ligne && enMain.surprise.col === c.col) {
@@ -824,7 +827,7 @@ export async function demarrerJeu() {
       el.className = 'pose-ombre-case'
       el.style.left = `${c.col * cellule + 1}px`
       el.style.top = `${c.ligne * cellule + 1}px`
-      const bloc = creerBloc()
+      const bloc = creerBloc(false, varianteDe(c.ligne, c.col))
       bloc.style.setProperty('--couleur', couleurDe(enMain.couleurs?.[i] ?? enMain.couleur))
       el.append(bloc)
       return el

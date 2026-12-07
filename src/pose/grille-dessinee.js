@@ -13,7 +13,8 @@
 // par-dessus le canvas). Tant que la planche n'est pas prête, ou si elle échoue, la grille du DOM s'affiche comme avant : la classe
 // `grille-dessinee` sur #pose ne se pose qu'une fois le canvas peint (pose.css cache alors les blocs et les couches du DOM).
 
-import { planche as photographier } from './sprites.js'
+import { planche as photographier, varianteDe, cleBloc } from './sprites.js'
+import { BOIS_NATUREL } from './couleurs.js'
 import { placeCanvas, caseDansCanvas, margeSprite, zoneEffets } from './canvas-geo.js'
 import { effetDuStyle } from './effets.js'
 import { peindre, peindreEchelle, eclaircir, EASE_OUT } from './effets-commun.js'
@@ -144,7 +145,7 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
     }
     cacher()
     try {
-      const p = await photographier({ doc, style, cellule, densite: d, couleurs, morceaux: effetDuStyle(style).morceaux, variables: racine.style.cssText, colonnes, lignes })
+      const p = await photographier({ doc, style, cellule, densite: d, couleurs: style === 'bois' ? [...couleurs, BOIS_NATUREL.valeur] : couleurs, morceaux: effetDuStyle(style).morceaux, variables: racine.style.cssText, colonnes, lignes })
       if (n !== jeton) return
       feuille = p
       densite = d
@@ -166,11 +167,18 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
     return valeurs[l][c] === null || (a && a.genre !== 'pop') ? '' : valeurs[l][c]
   }
 
+  // Le sprite du bloc de la case (l, c) : la variante de sa case pour un style qui en a (le Bois), sinon le bloc de sa couleur.
+  const blocDe = (couleur, l, c) => cleBloc(couleur, (feuille?.variantes ?? 1) > 1 ? varianteDe(l, c) : 0)
+  // La fonction sprite d'une case qui s'anime : les effets demandent « bloc:<couleur> », elle y met la variante de la case.
+  const spriteDeCase = (l, c) => ((feuille?.variantes ?? 1) > 1
+    ? (nom) => sprite(nom.startsWith('bloc:') && !nom.includes('~') ? cleBloc(nom.slice(5), varianteDe(l, c)) : nom)
+    : sprite)
+
   function peindreCase(l, c) {
     const { x, y } = coin(l, c, placeRepos)
     peindre(cRepos, feuille.canvas, sprite('vide'), x, y)
     const v = auRepos(l, c)
-    const s = v && sprite(`bloc:${v}`)
+    const s = v && sprite(blocDe(v, l, c))
     if (s) peindre(cRepos, feuille.canvas, s, x, y)
   }
 
@@ -217,7 +225,7 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
     const apres = [] // ce qui se trace par-dessus toutes les cases (effet.efface le demande par c.apres)
     for (const [k, a] of animees) {
       const { x, y } = coin(a.ligne, a.col)
-      const c = { ctx: cEffets, planche: feuille.canvas, sprite, couleur: a.couleur, x, y, cote: cellule * densite, densite, t: t - a.debut, duree: a.duree, position: a.position, cols: colonnes, vertical: a.vertical, ligne: a.ligne, col: a.col, graine: a.graine, apres }
+      const c = { ctx: cEffets, planche: feuille.canvas, sprite: spriteDeCase(a.ligne, a.col), couleur: a.couleur, x, y, cote: cellule * densite, densite, t: t - a.debut, duree: a.duree, position: a.position, cols: colonnes, vertical: a.vertical, ligne: a.ligne, col: a.col, graine: a.graine, apres }
       if (a.genre === 'pop') {
         if (pop(c)) encore = true
         else {
@@ -245,7 +253,7 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
       for (const o of ombre) {
         const { x, y } = coin(o.ligne, o.col)
         peindre(cEffets, feuille.canvas, sprite('ombre'), x, y)
-        const s = sprite(`bloc:${o.couleur}`)
+        const s = sprite(blocDe(o.couleur, o.ligne, o.col))
         if (!s) continue
         cEffets.globalAlpha = OPACITE_OMBRE
         peindre(cEffets, feuille.canvas, s, x, y)

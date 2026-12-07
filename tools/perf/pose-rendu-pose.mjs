@@ -5,7 +5,7 @@
 // page, peinture, rastérisation, composition), le nombre de couches et leur mémoire au plus fort (LayerTree), et ce que la pose crée
 // (éléments ajoutés, animations et leurs propriétés, éléments avec will-change ou filter calculés).
 // Usage : RATE=6 node pose-rendu-pose.mjs <dépôt> [styles] [scénarios] [largeur] [hauteur]
-//   scénarios : simple,ligne1,lignes2,lignes4,fin (tous par défaut), colonne (BS95 : une colonne qui se complète)  NIVEAU=1  ESSAIS=2  GPU=1 (sans --disable-gpu)  DETAIL=1 (chaque essai)
+//   scénarios : simple,ligne1,lignes2,lignes4,fin (tous par défaut), colonne (BS95 : une colonne qui se complète)  NATUREL=1 (BS104 : du bois naturel dans la grille et la main)  NIVEAU=1  ESSAIS=2  GPU=1 (sans --disable-gpu)  DETAIL=1 (chaque essai)
 //   PISTE=<nom[,nom]> (BS92) : injecte tools/perf/pistes/<nom>.css et <nom>.js après le chargement (un prototype, jamais le jeu par défaut ;
 //   voir pistes/LISEZMOI.md)  CAPTURE=<dossier> : une capture au repos, une pendant l'allumage, une pendant l'effacement (PNG par style et scénario)
 import { spawn } from 'node:child_process'
@@ -95,8 +95,14 @@ function scenario(nom, graine) {
     }))
   }
   const ex = JSON.parse(J(exporterPartie(e)))
+  // NATUREL=1 (BS104) : une case sur quatre de la grille et la première pièce de la main en « bois naturel » (la teinte du Bois, hors palette).
+  if (process.env.NATUREL) {
+    let n = 0
+    for (const r of grille) for (let c = 0; c < r.length; c++) if (r[c] !== null && n++ % 4 === 0) r[c] = 'bois-naturel'
+  }
   ex.grille = grille
   ex.enCours = ex.enCours.map((p, i) => p && { ...p, couleur: ['framboise', 'turquoise', 'citron'][i] })
+  if (process.env.NATUREL) ex.enCours = ex.enCours.map((p, i) => p && (i === 0 ? { ...p, couleur: 'bois-naturel' } : p))
   ex.suivantes = ex.suivantes.map((p, i) => p && { ...p, couleur: ['orange', 'violet', 'sapin'][i] })
   return { partie: ex, piece, cible }
 }
