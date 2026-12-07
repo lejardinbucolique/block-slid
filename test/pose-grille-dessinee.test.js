@@ -218,21 +218,21 @@ test('effets : chaque effet dessine pendant sa durée, puis s\'arrête ; l\'alph
   }
 })
 
-test('Marbre : la fissure attend le délai de sa case, les moitiés ne tombent qu\'après 15 % du temps', () => {
+test('Marbre : la fissure attend le délai de sa case, les moitiés ne tombent qu\'après 8 % du temps', () => {
   const traits = (r) => r.appels.filter(([k, nom]) => k === 'sprite' && nom === 'fissure').length
   // case 8 de sa ligne : délai 8/10 × 320 × .5 = 128 ms
   assert.equal(traits(caseEffet(EFFETS.marbre, 100, 320, { genre: 'allume', position: 8 })), 0)
   assert.ok(traits(caseEffet(EFFETS.marbre, 160, 320, { genre: 'allume', position: 8 })) > 0)
-  // avant 15 % : aucune rotation des moitiés ; après, elles tournent
+  // avant 8 % (BS98) : aucune rotation des moitiés ; après, elles tournent
   const rotations = (r) => r.appels.filter(([k, a]) => k === 'rotate' && a !== 0).length
-  assert.equal(rotations(caseEffet(EFFETS.marbre, 30, 260)), 0)
+  assert.equal(rotations(caseEffet(EFFETS.marbre, 15, 260)), 0)
   assert.equal(rotations(caseEffet(EFFETS.marbre, 150, 260)), 2)
 })
 
 test('Marbre : les grains de poussière partent de la fissure à la fente, d\'un seul tracé, toujours pareils', () => {
   const grains = (r) => r.appels.filter(([k]) => k === 'rect')
   const traces = (r) => r.appels.filter(([k]) => k === 'fill')
-  assert.equal(grains(caseEffet(EFFETS.marbre, 30, 260)).length, 0)
+  assert.equal(grains(caseEffet(EFFETS.marbre, 15, 260)).length, 0)
   const pendant = caseEffet(EFFETS.marbre, 120, 260)
   assert.equal(grains(pendant).length, 5)
   assert.equal(traces(pendant).length, 1)
@@ -243,16 +243,16 @@ test('Marbre : les grains de poussière partent de la fissure à la fente, d\'un
   assert.equal(grains(caseEffet(EFFETS.marbre, 250, 260)).length, 0)
 })
 
-test('Métal : la soudure attend le délai de sa case, la plaque ne tombe qu\'après 15 % du temps, les étincelles passent par-dessus', () => {
+test('Métal : la soudure attend le délai de sa case, la plaque ne tombe qu\'après 8 % du temps, les étincelles passent par-dessus', () => {
   const nom = (r, n) => r.appels.filter(([k, x]) => k === 'sprite' && x === n).length
   // case 8 de sa ligne : délai de la soudure 8/10 × 320 × .4 = 102 ms ; la colonne a la soudure verticale
   assert.equal(nom(caseEffet(metal, 80, 320, { genre: 'allume', position: 8 }), 'soudure'), 0)
   assert.ok(nom(caseEffet(metal, 150, 320, { genre: 'allume', position: 8 }), 'soudure') > 0)
   assert.ok(nom(caseEffet(metal, 150, 320, { genre: 'allume', position: 8, vertical: true }), 'soudureV') > 0)
   assert.equal(nom(caseEffet(metal, 150, 320, { genre: 'allume', position: 8, vertical: true }), 'soudure'), 0)
-  // la plaque : immobile avant 15 %, puis elle pivote ; après la fin, plus rien (étincelles comprises)
+  // la plaque : immobile avant 8 % (BS98), puis elle pivote ; après la fin, plus rien (étincelles comprises)
   const rotations = (r) => r.appels.filter(([k, a]) => k === 'rotate' && a !== 0).length
-  assert.equal(rotations(caseEffet(metal, 30, 260, { position: 0 })), 0)
+  assert.equal(rotations(caseEffet(metal, 15, 260, { position: 0 })), 0)
   assert.equal(rotations(caseEffet(metal, 150, 260, { position: 0 })), 1)
   // les étincelles : tracées après les plaques quand la grille le demande (c.apres), tout de suite sinon
   const apres = []

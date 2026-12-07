@@ -39,6 +39,8 @@ import {
   retenirCouleurPose,
   retenirTousStylesPose,
   grilleDessineePose,
+  vitesseEffacementPose,
+  retenirVitesseEffacementPose,
   retenirGrilleDessineePose,
   couchesPose,
   retenirCouchesPose,
@@ -140,6 +142,9 @@ test('stockage : block-pose range tout sous block-pose.*, jamais chez block-slid
   assert.equal(couchesPose(), true) // BS93 : allumées tant que rien n'est gardé
   retenirCouchesPose(false)
   assert.equal(couchesPose(), false)
+  assert.equal(vitesseEffacementPose(), 2) // BS98 : « Normal » tant que rien n'est gardé
+  retenirVitesseEffacementPose(4)
+  assert.equal(vitesseEffacementPose(), 4)
   garderReservePose({ annuler: 3 })
   garderPartiePose({ grille: [] })
   assert.deepEqual([...pile.keys()].sort(), Object.values(CLES_BLOCK_POSE).sort())

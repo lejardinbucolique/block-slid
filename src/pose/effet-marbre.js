@@ -15,7 +15,10 @@ const HAUT = { sprite: 'moitieHaut', rangs: [0, 0.68], origine: [0, 1], fin: { x
 const BAS = { sprite: 'moitieBas', rangs: [0.3, 1], origine: [1, 0], fin: { x: 0.1, y: 1.2, angle: 12 } }
 // Les rangs du nuage de poussière (ses taches vont de 25 à 85 % du bloc).
 const RANGS_POUSSIERE = [0.18, 0.92]
-const CHUTE = bezier(0.45, 0, 0.9, 0.6)
+// BS98 : le CSS (bezier .45, 0, .9, .6 après 15 % d'immobilité) laissait les moitiés presque en place plus de la moitié du temps, ce que
+// des effacements de 1,2 s font voir ; le canvas les lâche à 8 % et les fait tomber plus tôt (le rendu en éléments garde le CSS).
+const TENUE = 0.08
+const CHUTE = bezier(0.4, 0, 0.8, 0.7)
 
 export const marbre = {
   nom: 'marbre',
@@ -73,8 +76,8 @@ export const marbre = {
       peindreRangs(ctx, c.planche, c.sprite('poussiere'), -c.cote / 2, -c.cote / 2, ...RANGS_POUSSIERE)
       ctx.restore()
     }
-    // Les deux moitiés, par-dessus (z-index 1) : immobiles jusqu'à 15 % du temps, puis elles tombent.
-    const u = p <= 0.15 ? 0 : CHUTE((p - 0.15) / 0.85)
+    // Les deux moitiés, par-dessus (z-index 1) : immobiles jusqu'à 8 % du temps (TENUE), puis elles tombent.
+    const u = p <= TENUE ? 0 : CHUTE((p - TENUE) / (1 - TENUE))
     for (const m of [HAUT, BAS]) {
       if (1 - u <= 0) continue
       const ox = ix + m.origine[0] * cote

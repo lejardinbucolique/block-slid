@@ -10,7 +10,10 @@
 import { borne, peindre, bezier, cles, hasard, EASE_OUT } from './effets-commun.js'
 
 // metal-chute : cubic-bezier(.5, 0, .9, .6), la plaque ne bouge pas avant 15 % ; metal-etincelles : cubic-bezier(.2, .7, .4, 1).
-const CHUTE = bezier(0.5, 0, 0.9, 0.6)
+// BS98 : sur des effacements de 1,2 s, la plaque restait presque en place plus de la moitié du temps ; le canvas la lâche à 8 % et la fait
+// tomber plus tôt (le rendu en éléments garde le CSS).
+const TENUE = 0.08
+const CHUTE = bezier(0.4, 0, 0.8, 0.7)
 const JAILLIT = bezier(0.2, 0.7, 0.4, 1)
 // L'inset du dessin de la plaque dans son bloc (style.css : inset: 1.5px), en px CSS.
 const INSET = 1.5
@@ -66,9 +69,9 @@ export const metal = {
     const delai = (c.position / c.cols) * duree * 0.15
     const q = (c.t - delai) / duree
     const alpha = ctx.globalAlpha
-    // La plaque : immobile jusqu'à 15 % du temps, puis elle glisse de 18 % de sa largeur et chute de 120 % de sa hauteur en pivotant
+    // La plaque : immobile jusqu'à 8 % du temps (TENUE), puis elle glisse de 18 % de sa largeur et chute de 120 % de sa hauteur en pivotant
     // de 9° autour de son coin haut gauche, en s'estompant.
-    const u = p <= 0.15 ? 0 : CHUTE((p - 0.15) / 0.85)
+    const u = p <= TENUE ? 0 : CHUTE((p - TENUE) / (1 - TENUE))
     if (p < 1 && u < 1) {
       const plaque = c.cote - 2 * INSET * densite
       const ox = c.x + INSET * densite

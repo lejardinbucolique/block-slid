@@ -17,7 +17,8 @@ import { createServer } from 'node:http'
 import { pathToFileURL } from 'node:url'
 
 const CHROME = 'C:/Program Files/Google/Chrome/Application/chrome.exe'
-const PORT = 9401
+const PORT = Number(process.env.PORT_CHROME ?? 9401)
+const PORT_SERVEUR = Number(process.env.PORT_SERVEUR ?? 8801) // deux mesures en même temps : d'autres ports (BS98)
 const TOUS = 'uni,laine,beton,bois,bonbon,papier,metal,verre,marbre,neon,gemme'
 const [, , dossier, LISTE = TOUS, SCEN = 'simple,ligne1,lignes2,lignes4,fin', LARG = '412', HAUT = '800'] = process.argv
 const W = Number(LARG), H = Number(HAUT)
@@ -31,6 +32,8 @@ const options = ['--headless=new', `--remote-debugging-port=${PORT}`, `--user-da
 if (!process.env.GPU) options.splice(1, 0, '--disable-gpu')
 const chrome = spawn(CHROME, options, { stdio: 'ignore' })
 const attendre = (ms) => new Promise((r) => setTimeout(r, ms))
+// Ce que dure la mesure après le relâchement (BS98) : un effacement joue de 1,5 à 2 s à la vitesse « Normal », FENETRE=<ms> pour une autre fenêtre.
+const FENETRE_MS = Number(process.env.FENETRE) || 2800
 const MIME = { '.html': 'text/html; charset=utf-8', '.js': 'text/javascript; charset=utf-8', '.css': 'text/css', '.json': 'application/json', '.webmanifest': 'application/manifest+json', '.png': 'image/png', '.svg': 'image/svg+xml', '.jpg': 'image/jpeg', '.webp': 'image/webp' }
 const serveur = createServer((req, res) => {
   let p = new URL(req.url, 'http://x').pathname
@@ -39,7 +42,7 @@ const serveur = createServer((req, res) => {
   if (!existsSync(f)) { res.writeHead(404); res.end(); return }
   res.writeHead(200, { 'content-type': MIME[extname(f)] ?? 'application/octet-stream', 'cache-control': 'no-store' })
   res.end(readFileSync(f))
-}).listen(8801, '127.0.0.1')
+}).listen(PORT_SERVEUR, '127.0.0.1')
 
 let ws, id = 0
 const attentes = new Map()
@@ -55,7 +58,7 @@ async function connecter() {
 const cdp = (method, params = {}) => new Promise((res, rej) => { const n = ++id; attentes.set(n, { res, rej }); ws.send(JSON.stringify({ id: n, method, params })) })
 const evalJs = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails)); return r.result.value }
 const J = (x) => JSON.stringify(x)
-const BASE = 'http://127.0.0.1:8801/'
+const BASE = `http://127.0.0.1:${PORT_SERVEUR}/`
 const f1 = (x) => String(Math.round(x * 10) / 10)
 
 const ids = PALETTE.map((c) => c.id)
@@ -168,7 +171,7 @@ async function essai(style, nom, graine) {
   evenements.length = 0
   await cdp('Tracing.start', { categories: 'devtools.timeline,disabled-by-default-devtools.timeline,blink,cc', transferMode: 'ReportEvents' })
   const m0 = await metriques(); await instrumenter()
-  await toucher('touchEnd'); await attendre(1000)
+  await toucher('touchEnd'); await attendre(FENETRE_MS)
   const r = await lire(); const m1 = await metriques()
   const fini = new Promise((res) => { globalThis.__fin = res }); await cdp('Tracing.end'); await fini
   // LONGS=1 (BS94) : les dix événements de trace les plus longs de la seconde mesurée, pour savoir ce qui fait une image longue.
@@ -206,10 +209,10 @@ async function captures(style, nom) {
     for (let s = 1; s <= 20; s++) { await toucher('touchMove', de.x + ((vx - de.x) * s) / 20, de.y + ((vy - de.y) * s) / 20); await attendre(8) }
     await attendre(250)
     if (etat === 'glisse') { await photo(etat); await toucher('touchEnd'); continue } // relâcher : un doigt resté posé fausse le geste du chargement suivant
-    // Le minuteur qui conclurait l'effacement (260 ms, ou 300 pour Uni) est repoussé de 4 s (l'allumage, lui, se photographie dans ses 320 ms) :
-    // l'étape photographiée reste à l'écran, ses animations figées.
-    const retenu = etat === 'allume' ? '[]' : '[260, 300]'
-    if (etat !== 'apres') await evalJs(`(() => { const st = window.setTimeout.bind(window); const r = ${retenu}; window.setTimeout = (f, d, ...a) => st(f, r.includes(d) ? d + 4000 : d, ...a); return 1 })()`)
+    // Les minuteurs qui feraient passer à l'étape suivante (BS98 : l'allumage dure de 0,4 à 1 s, la fin de l'effacement plus d'une seconde) sont
+    // repoussés de 4 s : l'étape photographiée reste à l'écran, ses animations figées. Pour l'effacement, seul celui de la fin est retenu.
+    const seuil = etat === 'allume' ? 400 : 1000
+    if (etat !== 'apres') await evalJs(`(() => { const st = window.setTimeout.bind(window); window.setTimeout = (f, d, ...a) => st(f, d >= ${seuil} ? d + 4000 : d, ...a); return 1 })()`)
     await toucher('touchEnd')
     if (etat === 'apres') { await attendre(1500); await photo(etat); continue }
     // Grille dessinée (BS94) : l'étape se lit sur le canvas des effets ; son horloge (performance.now) est figée à `ms` après le

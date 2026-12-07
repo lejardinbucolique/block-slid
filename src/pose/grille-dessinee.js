@@ -223,6 +223,11 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
           encore = true // l'image suivante l'efface du canvas des effets
         }
       } else if (effet[a.genre](c)) encore = true
+      else if (a.genre === 'efface') {
+        // La case a fini de disparaître (BS98) : les effacements se chevauchent, la grille n'est plus remise à zéro entre deux.
+        animees.delete(k)
+        encore = true // l'image suivante l'efface du canvas des effets
+      }
     }
     for (const trace of apres) trace()
     // Les bandes, les lignes puis les colonnes, puis l'ombre par-dessus : l'ordre des couches du DOM.
@@ -292,13 +297,19 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
       cellule = r.cellule
       preparer()
     },
-    // La grille au repos : la valeur CSS de la couleur de chaque case, ou null. Efface toute animation et les bandes.
-    grille(nouvelles) {
+    // La grille au repos : la valeur CSS de la couleur de chaque case, ou null. Efface les bandes, et toute animation sauf, avec
+    // `garder` (BS98), celles des cases qui disparaissent encore (un effacement qui se joue pendant que la partie continue) : seule
+    // celle d'une case reprise par un bloc neuf s'arrête, ce bloc se pose et fait son saut.
+    grille(nouvelles, garder = false) {
       valeurs = nouvelles.map((r) => [...r])
       bandes = { lignes: [], colonnes: [] }
-      animees.clear()
+      if (garder) {
+        for (const [k, a] of animees) {
+          if (a.genre === 'pop' ? valeurs[a.ligne][a.col] === null : valeurs[a.ligne][a.col] !== null) animees.delete(k)
+        }
+      } else animees.clear()
       reposSale = true // seules les cases qui changent se redessinent (dessinerRepos)
-      delete effets.dataset.etape
+      if (!animees.size) delete effets.dataset.etape
       planifier()
     },
     bandes(l, c) {
@@ -309,7 +320,8 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
       ombre = cases?.length ? cases : null
       planifier()
     },
-    // Les cases d'un coup qui s'allument ou s'effacent : [{ ligne, col, position, vertical }], comme sensEffacement les rend.
+    // Les cases d'un coup qui s'allument ou s'effacent : [{ ligne, col, position, vertical, couleur }], comme sensEffacement les rend,
+    // avec la couleur du bloc (BS98 : la grille a déjà pris son état d'après le coup quand l'étape suivante commence).
     marquer(marques, genre, duree = DUREE_DEFAUT_MS) {
       const debut = maintenant()
       reposSale = true
@@ -317,7 +329,7 @@ export function creerGrilleDessinee({ racine, grilleEl, coucheEl, couleurs, lign
       effets.dataset.etape = genre
       effets.dataset.debut = String(debut)
       for (const m of marques) {
-        const couleur = valeurs[m.ligne][m.col]
+        const couleur = m.couleur ?? animees.get(cle(m.ligne, m.col))?.couleur ?? valeurs[m.ligne][m.col]
         if (couleur === null) continue
         animees.set(cle(m.ligne, m.col), { genre, debut, duree, position: m.position, vertical: Boolean(m.vertical), couleur, ligne: m.ligne, col: m.col })
       }

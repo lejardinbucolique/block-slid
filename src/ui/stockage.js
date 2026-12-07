@@ -28,6 +28,7 @@ export const CLES_BLOCK_POSE = Object.freeze({
   tousStyles: 'block-pose.tous-styles',
   grilleDessinee: 'block-pose.grille-dessinee',
   couches: 'block-pose.couches',
+  vitesseEffacement: 'block-pose.vitesse-effacement',
 })
 
 function lire(cle) {
@@ -125,6 +126,12 @@ export const retenirGrilleDessineePose = (actif) => ecrire(CLES_BLOCK_POSE.grill
 // Couches graphiques préparées (BS93) : les will-change de la pose, allumées par défaut ; éteintes pour comparer sur le téléphone.
 export const couchesPose = () => lire(CLES_BLOCK_POSE.couches) !== '0'
 export const retenirCouchesPose = (actif) => ecrire(CLES_BLOCK_POSE.couches, actif ? '1' : '0')
+
+// La vitesse des effacements (BS98) : un cran de 0 (rapide) à 4 (très lent), 2 (normal) tant que rien n'est gardé (src/pose/vitesse-effacement.js).
+export const VITESSE_EFFACEMENT_MAX = 4
+export const VITESSE_EFFACEMENT_DEFAUT = 2
+export const vitesseEffacementPose = () => entier(lire(CLES_BLOCK_POSE.vitesseEffacement), VITESSE_EFFACEMENT_DEFAUT, 0, VITESSE_EFFACEMENT_MAX)
+export const retenirVitesseEffacementPose = (cran) => ecrire(CLES_BLOCK_POSE.vitesseEffacement, cran)
 
 // Le niveau de 1 à 10, réglé par le joueur ; 1 tant qu'il n'y a rien de lisible.
 export const niveauPose = () => entier(lire(CLES_BLOCK_POSE.niveau), NIVEAU_POSE_MIN, NIVEAU_POSE_MIN, NIVEAU_POSE_MAX)

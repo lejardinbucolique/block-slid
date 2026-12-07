@@ -56,6 +56,7 @@ import {
 } from './index.js'
 import { creerFond } from './fond.js'
 import { creerGrilleDessinee } from './grille-dessinee.js'
+import { VITESSES, dureesEffacement } from './vitesse-effacement.js'
 import { JEU_BLOCK_POSE, JEUX } from '../jeux.js'
 import {
   NIVEAUX_VIBRATION,
@@ -73,6 +74,9 @@ import {
   retenirTousStylesPose,
   grilleDessineePose,
   retenirGrilleDessineePose,
+  VITESSE_EFFACEMENT_MAX,
+  vitesseEffacementPose,
+  retenirVitesseEffacementPose,
   reservePose,
   reservePoseExiste,
   garderReservePose,
@@ -101,13 +105,11 @@ const CADRE_PX = 5
 const DECALAGE_DOIGT_CASES = 1.8
 // Durées des étapes d'un coup, en ms : juste de quoi les voir, pour que la chaîne reste vive.
 const DUREE_POSE_MS = 140
-const DUREE_EFFACE_MS = 300
 // Sous une texture, l'effacement se joue comme celui de block-slid : la ligne ou la colonne pleine
-// s'allume (le fil de la Laine, l'éclat du Verre...), puis ses cases disparaissent.
-const DUREE_ALLUME_MS = 320
-const DUREE_EFFACE_STYLE_MS = 260
-// La Laine prend son temps : le fil se faufile, puis la bande se défait maille par maille (BS54).
-const DUREES_LAINE_MS = { allume: 450, efface: 600 }
+// s'allume (le fil de la Laine, l'éclat du Verre...), puis ses cases disparaissent. Les durées de ces deux étapes sont celles du
+// style à la vitesse que le joueur a réglée (BS98, vitesse-effacement.js) : de 1,5 à 2 s au cran « Normal ».
+// Les cases décalées de la dernière étape (l'étincelle du Métal, le Papier) finissent un peu après sa durée : de quoi les laisser finir.
+const MARGE_FIN_EFFACE = 1.15
 // Le « + points » reste lisible environ 2 secondes, au-dessus des bandeaux (BS72).
 const DUREE_POINTS_MS = 2000
 // Une tape sur une pièce tournable (BS65) : le doigt reste dans ce rayon, en px ; au-delà, c'est un glisser.
@@ -118,6 +120,8 @@ const DUREE_PULSE_MS = 800
 const DUREE_INFO_MS = 2600
 const DELAI_CHOIX_MS = 500
 const DELAI_FIN_MS = 700
+// Un voile (fin de partie, choix d'un bonus) attend la fin d'un effacement en cours, en le guettant à cet intervalle.
+const DELAI_ATTENTE_MS = 150
 const DUREE_MESSAGE_MS = 4000
 
 const BONUS = Object.freeze({
@@ -265,6 +269,16 @@ const HTML_RACINE = `
         <p id="pose-niveau-etat" aria-live="polite"></p>
       </div>
 
+      <div class="reglage" id="pose-reglage-vitesse">
+        <label for="pose-vitesse">Vitesse des effacements</label>
+        <div class="curseur">
+          <button id="pose-vitesse-moins" type="button" aria-label="Effacements plus rapides">−</button>
+          <input id="pose-vitesse" type="range" min="0" max="${VITESSE_EFFACEMENT_MAX}" step="1" value="${VITESSE_EFFACEMENT_MAX}">
+          <button id="pose-vitesse-plus" type="button" aria-label="Effacements plus lents">+</button>
+        </div>
+        <p id="pose-vitesse-etat" aria-live="polite"></p>
+      </div>
+
       <div class="reglage" id="pose-reglage-style">
         <label for="pose-style">Style des blocs</label>
         <select id="pose-style"></select>
@@ -360,6 +374,7 @@ export async function demarrerJeu() {
   let vibration = niveauVibration()
   let niveau = niveauPose()
   let grilleDessinee = grilleDessineePose()
+  let vitesse = vitesseEffacementPose()
   let dessin = null // la grille dessinée (BS94), créée avec les cases
   let dureePlanche = null
   let etat = partieDepart()
@@ -368,7 +383,10 @@ export async function demarrerJeu() {
   let visee = null // le bonus « supprimer » ou « tourner » qui attend qu'on touche une pièce
   let glisse = null // la pièce en train d'être tirée
   let tape = null // une pièce tournable touchée qui ne tient pas telle quelle : tape (elle tourne) ou glisser (elle se secoue)
-  let lecture = null // le coup en cours d'affichage : { minuteurs, fin }
+  // Les effacements qui se jouent à l'écran (BS98) : { minuteurs, cases }, un par coup. Ils ne retiennent rien : la partie est déjà
+  // dans l'état d'après le coup, et le joueur reprend une pièce sans attendre ; plusieurs peuvent se chevaucher.
+  const effacements = new Set()
+  const casesEnEffacement = new Map() // « ligne,col » -> l'effacement qui joue la case (la grille en éléments)
   let minuteurFin = null
   let minuteurChoix = null
   let minuteurMessage = null
@@ -580,13 +598,18 @@ export async function demarrerJeu() {
   // --- Dessin ---------------------------------------------------------------------------
 
   // Les cases de la grille d'après `grille` (l'état par défaut) ; `surprise` est la case à
-  // numéro à montrer. Efface au passage toute marque d'aperçu ou d'animation.
-  function dessinerGrille(grille = etat.grille, surprise = etat.surprise) {
+  // numéro à montrer. Efface au passage toute marque d'aperçu ou d'animation, sauf avec `garder` (BS98) : les effacements en
+  // cours continuent, ce que la grille d'après a mis sur une de leurs cases les arrête (case par case).
+  function dessinerGrille(grille = etat.grille, surprise = etat.surprise, garder = false) {
     masquerBandes()
+    if (!garder) couperEffacements()
     for (let l = 0; l < REGLAGES.lignes; l++) {
       for (let k = 0; k < REGLAGES.colonnes; k++) {
         const { el, bloc } = laCase(l, k)
         const valeur = grille[l][k]
+        const jouee = casesEnEffacement.has(`${l},${k}`)
+        if (jouee && valeur === null) continue // sa case se défait encore : elle se vide à la fin de l'effacement
+        if (jouee) casesEnEffacement.delete(`${l},${k}`)
         const estSurprise = Boolean(surprise) && valeur !== null && surprise.ligne === l && surprise.col === k
         // Seul ce qui change s'écrit : une case redessinée à l'identique recalculait quand même le style de sa
         // texture (la couleur d'un bloc touche tous ses dessins), cent fois d'un coup à chaque pose (BS59).
@@ -603,7 +626,7 @@ export async function demarrerJeu() {
         else if (el.dataset.reste !== undefined) delete el.dataset.reste
       }
     }
-    dessin.grille(grille.map((r) => r.map((v) => (v === null ? null : couleurDe(v)))))
+    dessin.grille(grille.map((r) => r.map((v) => (v === null ? null : couleurDe(v)))), garder)
   }
 
   function dessinerScore(score = etat.score) {
@@ -775,8 +798,9 @@ export async function demarrerJeu() {
     premierAffichage = false
   }
 
-  function dessinerTout() {
-    dessinerGrille()
+  // `garder` : les effacements en cours continuent (un coup qui n'efface rien, un bonus qui ne touche pas la grille).
+  function dessinerTout(garder = false) {
+    dessinerGrille(etat.grille, etat.surprise, garder)
     dessinerScore()
     dessinerDefi()
     dessinerSerie()
@@ -870,8 +894,7 @@ export async function demarrerJeu() {
     const slot = e.target.closest?.('.pose-emplacement')
     if (!slot || e.pointerType === 'mouse' && e.button !== 0) return
     if (dialogueOuvert()) return
-    const pendantAnimation = Boolean(lecture)
-    if (lecture) conclure()
+    const pendantAnimation = effacements.size > 0
     const index = Number(slot.dataset.index)
     // La main, et l'aperçu aux niveaux où il se joue (BS58) ; au-delà il ne fait que se montrer.
     const enMain = pieceA(etat, index)
@@ -1080,8 +1103,9 @@ export async function demarrerJeu() {
 
   // --- Un coup, pas à pas -----------------------------------------------------------------
 
-  // Pose le coup `suivant` joué depuis `avant` : l'état du moteur est déjà le final ; seul
-  // l'affichage prend son temps, et peut être coupé à tout moment (toucher l'écran).
+  // Pose le coup `suivant` joué depuis `avant` : l'état du moteur est déjà le final ; seul l'affichage prend son temps, et il ne retient
+  // rien (BS98) : les cases qui s'effacent sont libres dès le coup joué, le score, la main, les bonus et les défis se montrent tout de
+  // suite, et la pièce suivante se prend et se pose pendant que l'effacement se joue, le sien venant s'ajouter au précédent.
   function jouerCoup(avant, suivant) {
     const coup = suivant.dernierCoup
     etat = suivant
@@ -1089,46 +1113,39 @@ export async function demarrerJeu() {
     garder()
     vibrer(vibration)
     effacerApercu()
-    const apres = () => {
-      dessinerTout()
-      apresCoup(avant, coup)
-    }
     if (sansMouvement() || coup.casesDisparues.length === 0) {
-      apres()
+      dessinerTout(true)
+      apresCoup(avant, coup)
       if (!sansMouvement()) pop(coup.casesPosees)
       return
     }
     // Ce qu'on voit juste après la pose : la grille avec les cases du coup encore en place.
     const pleine = etat.grille.map((r) => [...r])
     for (const c of coup.casesDisparues) pleine[c.ligne][c.col] = c.couleur
-    dessinerGrille(pleine, etat.surprise ?? avant.surprise)
+    dessinerGrille(pleine, etat.surprise ?? avant.surprise, true)
     dessinerPieces()
     pop(coup.casesPosees)
     // Les lignes et colonnes que le coup efface se détachent, comme dans l'aperçu : leurs bandes, non leurs cases
     // (les élever repeignait toutes leurs textures d'un coup, à l'instant où le doigt se relève).
     montrerBandes(coup.lignes, coup.colonnes)
-    lecture = { minuteurs: [], fin: apres }
-    const apresLaPose = () => {
+    const effacement = { minuteurs: [], cases: coup.casesDisparues.map((c) => `${c.ligne},${c.col}`) }
+    effacements.add(effacement)
+    const apres = (ms, quoi) => effacement.minuteurs.push(setTimeout(quoi, ms))
+    apres(DUREE_POSE_MS, () => {
       masquerBandes()
-      if (style === STYLE_UNI) {
-        marquerEffacement(coup, 'efface')
-        dessinerScore()
-        pointsFlottants(coup)
-        lecture.minuteurs.push(setTimeout(conclure, DUREE_EFFACE_MS))
-        return
-      }
-      // Sous une texture : la ligne s'allume, les points montent, puis ses cases disparaissent.
-      const allume = style === 'laine' ? DUREES_LAINE_MS.allume : DUREE_ALLUME_MS
-      const efface = style === 'laine' ? DUREES_LAINE_MS.efface : DUREE_EFFACE_STYLE_MS
-      marquerEffacement(coup, 'allume', allume)
-      dessinerScore()
+      const { allume, efface } = dureesEffacement(style, vitesse)
+      if (allume > 0) marquerEffacement(coup, 'allume', allume)
+      // Dès que les cases s'allument, l'écran prend l'état d'après le coup (la grille en éléments garde de ces cases ce qu'il faut
+      // à l'animation, jusqu'à sa fin) : ses cases libres le sont pour le coup suivant.
+      if (!dessine()) for (const k of effacement.cases) casesEnEffacement.set(k, effacement)
+      dessinerTout(true)
       pointsFlottants(coup)
-      lecture.minuteurs.push(setTimeout(() => {
+      apresCoup(avant, coup)
+      apres(allume, () => {
         marquerEffacement(coup, 'efface', efface)
-        lecture.minuteurs.push(setTimeout(conclure, efface))
-      }, allume))
-    }
-    lecture.minuteurs.push(setTimeout(apresLaPose, DUREE_POSE_MS))
+        apres(efface * MARGE_FIN_EFFACE, () => finirEffacement(effacement))
+      })
+    })
   }
 
   // Met chaque case que le coup efface dans l'état `genre` (« allume » ou « efface »). Les styles
@@ -1138,26 +1155,41 @@ export async function demarrerJeu() {
   // blocs : posée sur la racine, elle faisait recalculer le style de tout l'écran (BS53).
   function marquerEffacement(coup, genre, duree) {
     if (dessine()) {
-      dessin.marquer(sensEffacement(coup), genre, duree ?? DUREE_EFFACE_MS)
+      dessin.marquer(sensEffacement(coup).map((m, i) => ({ ...m, couleur: couleurDe(coup.casesDisparues[i].couleur) })), genre, duree)
       return
     }
     for (const m of sensEffacement(coup)) {
       const { bloc } = laCase(m.ligne, m.col)
       bloc.style.setProperty('--col', String(m.position))
-      if (duree) bloc.style.setProperty('--duree', `${duree}ms`)
+      bloc.style.setProperty('--duree', `${duree}ms`)
       bloc.classList.remove('allume', 'efface')
       bloc.classList.toggle('v', m.vertical)
       bloc.classList.add(genre)
     }
   }
 
-  // Fin du coup, jouée jusqu'au bout ou coupée par un toucher : l'état du moteur est posé.
-  function conclure() {
-    if (!lecture) return
-    const { minuteurs, fin: suite } = lecture
-    lecture = null
-    for (const m of minuteurs) clearTimeout(m)
-    suite()
+  // Fin d'un effacement : ses cases, que la grille en éléments gardait pour l'animation, se vident (sauf celles qu'un bloc neuf a reprises).
+  function finirEffacement(effacement) {
+    if (!effacements.delete(effacement)) return
+    for (const m of effacement.minuteurs) clearTimeout(m)
+    for (const k of effacement.cases) {
+      if (casesEnEffacement.get(k) !== effacement) continue
+      casesEnEffacement.delete(k)
+      const [l, c] = k.split(',').map(Number)
+      if (etat.grille[l][c] !== null) continue
+      const { el, bloc } = laCase(l, c)
+      if (bloc.className !== 'pose-bloc') bloc.className = 'pose-bloc'
+      if (bloc.style.getPropertyValue('--col') !== '') bloc.style.removeProperty('--col')
+      if (bloc.style.getPropertyValue('--duree') !== '') bloc.style.removeProperty('--duree')
+      el.classList.remove('occupee')
+    }
+  }
+
+  // Coupe tout effacement en cours : la grille qu'on dessine ensuite n'en garde rien (partie neuve, coup annulé, réglages).
+  function couperEffacements() {
+    for (const e of effacements) for (const m of e.minuteurs) clearTimeout(m)
+    effacements.clear()
+    casesEnEffacement.clear()
   }
 
   function pop(posees) {
@@ -1284,7 +1316,6 @@ export async function demarrerJeu() {
 
   function utiliserBonus(sorte) {
     if (dialogueOuvert() || glisse) return
-    if (lecture) conclure()
     if (visee === sorte) {
       visee = null
       dessinerBonus()
@@ -1317,7 +1348,8 @@ export async function demarrerJeu() {
     etat = suivant
     visee = null
     garder()
-    dessinerTout()
+    // Annuler rend une autre grille : les effacements en cours s'arrêtent. Les autres bonus ne la touchent pas.
+    dessinerTout(etat.dernierBonus?.sorte !== 'annuler')
     if (etat.dernierBonus?.sorte === 'annuler' && !sansMouvement()) {
       grilleEl.classList.remove('retour')
       void grilleEl.offsetWidth
@@ -1334,6 +1366,11 @@ export async function demarrerJeu() {
 
   function ouvrirChoix() {
     minuteurChoix = null
+    // Le choix ouvre un voile sur le jeu : il attend la fin de l'effacement, qu'on verrait derrière.
+    if (effacements.size > 0) {
+      minuteurChoix = setTimeout(ouvrirChoix, DELAI_ATTENTE_MS)
+      return
+    }
     if (etat.choix <= 0 || !choix.hidden || !fin.hidden) return
     reglages.hidden = true
     const liste = $('pose-choix-liste')
@@ -1357,7 +1394,7 @@ export async function demarrerJeu() {
     etat = suivant
     garder()
     choix.hidden = true
-    dessinerTout()
+    dessinerTout(true)
     pulse(sorte, suivant.dernierBonus?.ajoute !== false)
     if (etat.choix > 0) ouvrirChoixPlusTard()
     verifierFin()
@@ -1373,6 +1410,10 @@ export async function demarrerJeu() {
 
   function afficherFin() {
     minuteurFin = null
+    if (effacements.size > 0) {
+      minuteurFin = setTimeout(afficherFin, DELAI_ATTENTE_MS)
+      return
+    }
     if (!perdue(etat)) return
     $('pose-fin-score').textContent = `Score : ${fmt(etat.score)}`
     $('pose-fin-record').hidden = !(etat.score > 0 && etat.score >= meilleur)
@@ -1387,10 +1428,7 @@ export async function demarrerJeu() {
     clearTimeout(minuteurChoix)
     minuteurFin = null
     minuteurChoix = null
-    if (lecture) {
-      for (const m of lecture.minuteurs) clearTimeout(m)
-      lecture = null
-    }
+    couperEffacements()
     if (glisse) {
       glisse.fantome.remove()
       glisse.slot.classList.remove('leve')
@@ -1445,6 +1483,28 @@ export async function demarrerJeu() {
   curseurVibration.addEventListener('change', () => vibrer(vibration))
   $('pose-vibration-moins').addEventListener('click', () => changerVibration(vibration - 1, true))
   $('pose-vibration-plus').addEventListener('click', () => changerVibration(vibration + 1, true))
+
+  // La vitesse des effacements (BS98), de « Rapide » à « Très lent » : appliquée tout de suite (au prochain coup qui efface), gardée
+  // d'une partie à l'autre. Les effacements déjà en cours finissent à la vitesse où ils ont commencé.
+  const curseurVitesse = $('pose-vitesse')
+
+  function afficherVitesse() {
+    curseurVitesse.value = String(vitesse)
+    $('pose-vitesse-moins').disabled = vitesse <= 0
+    $('pose-vitesse-plus').disabled = vitesse >= VITESSE_EFFACEMENT_MAX
+    const { allume, efface } = dureesEffacement(style, vitesse)
+    $('pose-vitesse-etat').textContent = `${VITESSES[vitesse].nom} : environ ${((allume + efface) / 1000).toLocaleString('fr-FR', { maximumFractionDigits: 1 })} s par effacement.`
+  }
+
+  function changerVitesse(n) {
+    vitesse = Math.min(VITESSE_EFFACEMENT_MAX, Math.max(0, n))
+    retenirVitesseEffacementPose(vitesse)
+    afficherVitesse()
+  }
+
+  curseurVitesse.addEventListener('input', () => changerVitesse(Number(curseurVitesse.value)))
+  $('pose-vitesse-moins').addEventListener('click', () => changerVitesse(vitesse - 1))
+  $('pose-vitesse-plus').addEventListener('click', () => changerVitesse(vitesse + 1))
 
   // Le niveau de 1 à 10 : il ne bouge pas tant qu'on ne le change pas, et un changement vaut tout
   // de suite, pour la partie en cours aussi (BS55) : les pièces déjà en main et dans l'aperçu restent,
@@ -1533,6 +1593,7 @@ export async function demarrerJeu() {
     retenirStylePose(style)
     changerDecor(avant, style)
     majCouleurNavigateur()
+    afficherVitesse()
   })
 
   // Le décor suit la texture (BS47) : changer de style change les variables du décor (pose.css), qui
@@ -1557,7 +1618,8 @@ export async function demarrerJeu() {
 
   function ouvrirReglages() {
     if (!fin.hidden || !choix.hidden) return
-    if (lecture) conclure()
+    // Les réglages (le style, la vitesse) changent ce que l'effacement en cours montre : il s'achève, la grille prend son état d'après.
+    dessinerGrille()
     visee = null
     dessinerBonus()
     dessinerPieces()
@@ -1604,6 +1666,7 @@ export async function demarrerJeu() {
 
   afficherVibration()
   afficherNiveau()
+  afficherVitesse()
   afficherStyles()
   majCouleurNavigateur()
   mesurer()

@@ -45,8 +45,9 @@ const cdp = (method, params = {}) => new Promise((res, rej) => { const n = ++id;
 const evalJs = async (expr) => { const r = await cdp('Runtime.evaluate', { expression: expr, returnByValue: true, awaitPromise: true }); if (r.exceptionDetails) throw new Error(JSON.stringify(r.exceptionDetails.exception?.description ?? r.exceptionDetails)); return r.result.value }
 const J = JSON.stringify
 const BASE = 'http://127.0.0.1:8802/'
-const DUREES = { allume: 320, efface: 260 }
-const dureeDe = (style, genre) => (style === 'uni' ? 300 : style === 'laine' ? { allume: 450, efface: 600 }[genre] : DUREES[genre])
+// Les durées du jeu à la vitesse « Normal » (BS98, src/pose/vitesse-effacement.js).
+const { dureesEffacement } = await import(pathToFileURL(join(racine, 'src/pose/vitesse-effacement.js')).href)
+const dureeDe = (style, genre) => dureesEffacement(style)[genre] || 500 // l'Uni n'a pas d'allumage
 
 // --- Le CSS ------------------------------------------------------------------------------------------
 

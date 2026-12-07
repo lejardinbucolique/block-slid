@@ -353,7 +353,7 @@
 #pose .pose-case.nouveau > .pose-bloc { animation: pose-nouveau .28s ease-out; }
 @keyframes pose-nouveau { 0% { transform: scale(1.25); filter: brightness(1.5); } 100% { transform: none; filter: none; } }
 /* L'effacement du style Uni ; sous une texture, c'est celui du style (style.css), allumé puis effacé. */
-#pose[data-style="uni"] .pose-bloc.efface > i { animation: pose-efface .3s ease-in forwards; }
+#pose[data-style="uni"] .pose-bloc.efface > i { animation: pose-efface var(--duree, .3s) ease-in forwards; }
 @keyframes pose-efface {
   0% { transform: scale(1); filter: brightness(1.8); }
   35% { transform: scale(1.12); filter: brightness(2.2); opacity: 1; }

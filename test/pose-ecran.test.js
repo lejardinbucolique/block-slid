@@ -214,13 +214,12 @@ test('l\'écran donne à chaque case un bloc à deux éléments, et allume puis 
   assert.match(source, /sensEffacement\(coup\)/)
   assert.match(source, /marquerEffacement\(coup, 'allume', allume\)/)
   assert.match(source, /marquerEffacement\(coup, 'efface', efface\)/)
-  // La Laine a ses durées, plus longues : environ une seconde en tout (BS54).
-  assert.match(source, /style === 'laine' \? DUREES_LAINE_MS\.allume : DUREE_ALLUME_MS/)
-  assert.match(source, /style === 'laine' \? DUREES_LAINE_MS\.efface : DUREE_EFFACE_STYLE_MS/)
+  // Les durées des deux étapes viennent du style et de la vitesse réglée (BS98, vitesse-effacement.js).
+  assert.match(source, /const \{ allume, efface \} = dureesEffacement\(style, vitesse\)/)
   // La durée de l'étape va sur les blocs qui s'effacent, pas sur la racine (BS53).
   assert.doesNotMatch(source, /racine\.style\.setProperty\('--duree'/)
-  // Le style Uni garde son effacement direct, sans temps d'allumage.
-  assert.match(source, /if \(style === STYLE_UNI\)/)
+  // Le style Uni n'a pas de temps d'allumage : sa durée d'allumage est nulle (vitesse-effacement.js).
+  assert.match(source, /if \(allume > 0\) marquerEffacement\(coup, 'allume', allume\)/)
   // Les textures lisent le nombre de cases d'une ligne.
   assert.match(source, /fixer\('--cols'/)
 })
