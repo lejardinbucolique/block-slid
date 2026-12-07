@@ -1,41 +1,36 @@
-// L'effacement de la Laine dans la grille dessinée (BS96), refait d'après son animation CSS (style.css, « Laine » ; pose.css pour la
-// colonne) : mêmes durées, mêmes délais, mêmes courbes.
-// - L'allumage : le fil, épais et retordu, de la couleur du bloc, se faufile de gauche à droite (de haut en bas pour une colonne), de bloc en bloc.
-// - L'effacement : le fil reste tendu et la bande se défait vers la droite en se resserrant sur lui, de bloc en bloc ; puis elle retombe en
-//   pivotant et s'estompe. Le CSS voudrait un rétrécissement par crans (steps(5, end) sur la clé 0 %), mais le navigateur n'applique la
-//   fonction d'une clé qu'aux propriétés que cette clé déclare, et la clé 0 % n'en déclare aucune : mesuré dans Chrome, le rétrécissement y
-//   est continu. Le canvas fait comme l'écran (CRANS = 0) ; CRANS = 5 rend les cinq crans voulus.
-// Le fil est le vrai : photographié avec le CSS du style (src/pose/sprites.js, « fil », « filV »). En plus du CSS : quelques brins de
-// laine qui se détachent de la bande à chaque cran (BRINS_EN_PLUS).
+// L'effacement de la Laine dans la grille dessinée (BS96, refait en BS99).
+// - L'allumage (BS96, d'après le CSS : style.css, « Laine » ; pose.css pour la colonne) : le fil, épais et retordu, de la couleur du bloc,
+//   se faufile de gauche à droite (de haut en bas pour une colonne), de bloc en bloc.
+// - L'effacement (BS99) : le tricot se détricote vraiment. La case est faite de RANGS couches de mailles, enlevées l'une après l'autre du
+//   haut vers le bas (de la gauche vers la droite pour une colonne), si bien que la case s'amincit ; chaque couche se défait maille par
+//   maille le long de la ligne, d'une case à la suivante (le défaire parcourt toute la ligne en BALAYAGE de la durée). Ce qui reste de la
+//   case est le dessin du repos, tel quel, rogné. Chaque maille défaite devient du fil, qui file en arrière du défaire en ondulant, de plus
+//   en plus bouclé, monte et s'en va hors de la grille en s'éteignant. Les points du fil ne dépendent que de la place sur la ligne et du
+//   temps : le fil passe d'une case à la suivante sans coupure.
+// Le fil de l'allumage est le vrai : photographié avec le CSS du style (src/pose/sprites.js, « fil », « filV »).
 
-import { borne, entre, peindre, bezier, cles, hasard, echelle, translation, rotation, composer, melanger, transformerAutour, EASE_IN } from './effets-commun.js'
+import { peindre, bezier } from './effets-commun.js'
 
 // laine-fil : cubic-bezier(.3, .6, .4, 1), sur 60 % de la durée, avec le délai de sa case (40 % de la durée sur la ligne).
 const FIL = bezier(0.3, 0.6, 0.4, 1)
-// Les brins de plus qu'au CSS : de courts traits de la couleur du bloc, lâchés à chaque cran de la bande, qui tombent en s'éteignant.
-// Mis à 0 pour retrouver le CSS.
-export const BRINS_EN_PLUS = 5
-// Le nombre de crans du rétrécissement : 0 pour le rendre continu comme le navigateur le joue, 5 pour les cinq crans que le CSS annonce.
-export const CRANS = 0
-
-// La matrice et l'opacité de laine-efface à la progression p (0 à 1) de l'animation, pour une bande de côté `dalle` : d'abord son
-// rétrécissement jusqu'à 70 % du temps (continu, ou en `crans` crans), où elle ne fait plus que 14 % de large (en colonne : de haut) et 60 % de l'autre sens ; puis, en
-// ease-in, elle tombe de 110 % de côté en pivotant de 35° (-35° en colonne) en s'estompant. L'origine : le bord droit (en colonne, le bas).
-// m est null avant le début.
-export function bande(p, dalle, vertical, crans = CRANS) {
-  const fin = vertical
-    ? composer(translation(1.1 * dalle, 0), echelle(0.6, 0.14), rotation(-35))
-    : composer(translation(0, 1.1 * dalle), echelle(0.14, 0.6), rotation(35))
-  const milieu = vertical ? echelle(0.6, 0.14) : echelle(0.14, 0.6)
-  if (p < 0) return { m: null, opacite: 1 }
-  if (p <= 0.7) {
-    const q = p / 0.7
-    const cran = crans > 0 ? Math.floor(q * crans) / crans : q
-    return { m: vertical ? echelle(entre(1, 0.6, cran), entre(1, 0.14, cran)) : echelle(entre(1, 0.14, cran), entre(1, 0.6, cran)), opacite: 1 }
-  }
-  const q = EASE_IN((p - 0.7) / 0.3)
-  return { m: melanger(milieu, fin, q), opacite: 1 - q }
-}
+// Les couches de la case : de 10 à 14 voulues ; 10, soit deux couches par rang de mailles du dessin (cinq rangs par case, BS37).
+export const RANGS = 10
+// Les mailles par rang et par case : les cinq colonnes du dessin.
+export const MAILLES = 5
+// Le défaire d'une couche parcourt la ligne en cette part de la durée ; la couche suivante part ETALEMENT / RANGS plus tard (la dernière,
+// ETALEMENT après la première) ; un bout de fil file pendant la part VIE de la durée avant de s'éteindre. Au plus : .3 + .4 + .26 < 1.
+export const BALAYAGE = 0.3
+export const ETALEMENT = 0.4
+export const VIE = 0.26
+// Le fil : points par maille, longueur d'onde de ses bouclettes (en mailles), rayon des bouclettes (en part de l'épaisseur d'une couche),
+// et où il va (en côtés de case) : en arrière du défaire, vers le haut.
+const POINTS = 6
+const ONDE = 1.3
+const BOUCLE = 0.7
+const RECUL = 2.2
+const LEVER = 1.4
+// Le fil s'estompe en trois temps (opacité de chaque tiers de sa vie).
+const OPACITES = [1, 0.7, 0.35]
 
 export const laine = {
   nom: 'laine',
@@ -67,59 +62,109 @@ export const laine = {
     return c.t < Math.max(duree, delai + duree * 0.6)
   },
 
+  // Ce qu'une case montre à l'instant c.t : pour chaque couche, les mailles pas encore défaites (le dessin du repos rogné), puis le fil des
+  // mailles défaites, par-dessus toutes les cases (c.apres) : il passe sur les cases voisines.
   efface(c) {
-    const { ctx, duree, densite, vertical } = c
-    const delai = (c.position / c.cols) * duree * 0.35
-    const p = (c.t - delai) / (duree * 0.65)
+    const { duree, cols, position, vertical } = c
     const encore = c.t < duree
-    if (p >= 1) return encore
-    const dalle = c.cote - 2 * densite // la bande : 1 px de chaque côté du bloc
-    const alpha = ctx.globalAlpha
-    // La bande (laine-efface) : voir bande().
-    const { m, opacite } = bande(p, dalle, vertical)
-    const ox = vertical ? c.x + c.cote / 2 : c.x + densite + dalle
-    const oy = vertical ? c.y + densite + dalle : c.y + c.cote / 2
-    ctx.save()
-    ctx.globalAlpha = alpha * opacite
-    if (m) transformerAutour(ctx, m, ox, oy)
-    peindre(ctx, c.planche, c.sprite(`bloc:${c.couleur}`), c.x, c.y)
-    peindre(ctx, c.planche, c.sprite(vertical ? `filV:${c.couleur}` : `fil:${c.couleur}`), c.x, c.y) // le fil tendu, sur la bande
-    ctx.restore()
-    ctx.globalAlpha = alpha
-    if (BRINS_EN_PLUS > 0 && p > 0) brins(c, p)
+    const s = c.sprite(`bloc:${c.couleur}`)
+    if (!s) return encore
+    const t = c.t / duree
+    const total = cols * MAILLES
+    const debut = position * MAILLES
+    // Les bornes des mailles (le long de la ligne) et des couches (en travers) dans le sprite : celles du bloc, la première et la dernière
+    // allant jusqu'au bord du sprite (les ombres du bloc).
+    const bloc = c.cote - 2 * c.densite
+    const longU = vertical ? s.h : s.l
+    const longV = vertical ? s.l : s.h
+    const bornes = (n, long) => Array.from({ length: n + 1 }, (_, i) => (i === 0 ? 0 : i === n ? long : s.marge + c.densite + Math.round((i * bloc) / n)))
+    const bu = bornes(MAILLES, longU)
+    const bv = bornes(RANGS, longV)
+    const fronts = new Array(RANGS)
+    for (let r = 0; r < RANGS; r++) {
+      // Les mailles défaites de la couche r, comptées depuis le début de la ligne : sans borne, le fil finit de s'éteindre après le défaire.
+      const f = Math.floor(((t - (ETALEMENT * r) / RANGS) / BALAYAGE) * total)
+      fronts[r] = f
+      const k = Math.min(MAILLES, Math.max(0, f - debut))
+      if (k >= MAILLES) continue
+      const hv = bv[r + 1] - bv[r]
+      const su = longU - bu[k]
+      if (vertical) c.ctx.drawImage(c.planche, s.x + bv[r], s.y + bu[k], hv, su, c.x - s.marge + bv[r], c.y - s.marge + bu[k], hv, su)
+      else c.ctx.drawImage(c.planche, s.x + bu[k], s.y + bv[r], su, hv, c.x - s.marge + bu[k], c.y - s.marge + bv[r], su, hv)
+    }
+    const trace = () => fil(c, fronts, t, bloc)
+    if (c.apres) c.apres.push(trace)
+    else trace()
     return encore
   },
 }
 
-// Les brins de plus : de courts traits courbés, un par cran de la bande, qui se détachent du bord qui se défait, tombent et s'éteignent.
-// Tous ceux d'une case d'un seul tracé ; les trajectoires viennent de hasard(ligne, col).
-function brins(c, p) {
-  const { ctx, ligne, col, cote, densite, vertical } = c
-  const fade = Math.max(0, 1 - 1.3 * p)
-  if (fade <= 0) return
-  const alpha = ctx.globalAlpha
-  ctx.beginPath()
-  for (let i = 0; i < BRINS_EN_PLUS; i++) {
-    const depart = (i + 1) * 0.14 // le cran où le brin se détache (en fraction de la durée)
-    const k = borne((p - depart) / 0.5)
-    if (k <= 0) continue
-    const h1 = hasard(ligne, col, 110 + i)
-    const h2 = hasard(ligne, col, 130 + i)
-    // le long de la bande, au bord qui se défait : le côté droit (le bas en colonne)
-    const along = cote * (0.2 + 0.6 * h1)
-    const bx = vertical ? c.x + along : c.x + cote - cote * 0.14 * (i + 1) * 0.5
-    const by = vertical ? c.y + cote - cote * 0.14 * (i + 1) * 0.5 : c.y + along
-    const dx = (vertical ? 0.2 : 0.7) * cote * (h2 - 0.2) * k
-    const dy = (vertical ? 0.7 : 0.2) * cote * (h2 + 0.3) * k + cote * 0.5 * k * k
-    const x = bx + dx
-    const y = by + dy
-    ctx.moveTo(x, y)
-    ctx.quadraticCurveTo(x + cote * 0.12 * (h1 - 0.5), y + cote * 0.1, x + cote * 0.2 * (h2 - 0.5), y + cote * 0.22)
+// Les points du fil d'une case : RANGS rangées de MAILLES * POINTS + 1 points au plus, calculées dans ces tableaux (une case à la fois).
+const RANGEE = MAILLES * POINTS + 1
+const X = new Float32Array(RANGS * RANGEE)
+const Y = new Float32Array(X.length)
+const TIERS = new Int8Array(X.length) // 0 à 2 : le tiers de sa vie ; -1 : éteint
+
+// Le fil des mailles défaites de la case : à l'abscisse q (en mailles depuis le début de la ligne), il a l'âge a = (défaire - q) / vie, il
+// recule et monte de plus en plus (ease-out), ondule et boucle.
+function fil(c, fronts, t, bloc) {
+  const { ctx, cols, position, vertical, densite } = c
+  const total = cols * MAILLES
+  const debut = position * MAILLES
+  const maille = c.cote / MAILLES
+  const epaisseur = bloc / RANGS
+  const k = BALAYAGE / (total * VIE) // l'âge d'une maille de recul
+  const departU = vertical ? c.y : c.x
+  const departV = vertical ? c.x : c.y
+  const nombre = new Array(RANGS).fill(0)
+  let vivants = 0
+  for (let r = 0; r < RANGS; r++) {
+    const f = fronts[r]
+    const defaites = Math.min(MAILLES, Math.max(0, f - debut))
+    if (defaites === 0) continue
+    const v0 = departV + densite + (r + 0.5) * epaisseur
+    const n = defaites * POINTS
+    nombre[r] = n + 1
+    for (let j = 0; j <= n; j++) {
+      const q = debut + j / POINTS
+      const a = (f - q) * k
+      const i = r * RANGEE + j
+      if (a >= 1) { TIERS[i] = -1; continue }
+      vivants++
+      const e = 1 - (1 - a) ** 1.6
+      const rayon = BOUCLE * epaisseur * Math.min(1, 3 * a)
+      const phi = (2 * Math.PI * q) / ONDE + r * 0.9 - 7 * t
+      const u = departU + (j / POINTS) * maille - RECUL * c.cote * e + rayon * Math.cos(phi)
+      const v = v0 - LEVER * c.cote * e + rayon * Math.sin(phi)
+      X[i] = vertical ? v : u
+      Y[i] = vertical ? u : v
+      TIERS[i] = a < 1 / 3 ? 0 : a < 2 / 3 ? 1 : 2
+    }
   }
-  ctx.lineWidth = Math.max(1, Math.round(densite * 1.5))
+  if (!vivants) return
+  const alpha = ctx.globalAlpha
   ctx.lineCap = 'round'
-  ctx.strokeStyle = c.couleur
-  ctx.globalAlpha = alpha * fade
-  ctx.stroke()
+  ctx.lineJoin = 'round'
+  for (let tiers = 0; tiers < 3; tiers++) {
+    // un tracé par tiers de vie : une seule opacité par tracé
+    ctx.beginPath()
+    for (let r = 0; r < RANGS; r++) {
+      let ouvert = false
+      for (let j = 0; j < nombre[r]; j++) {
+        const i = r * RANGEE + j
+        if (TIERS[i] !== tiers) { ouvert = false; continue }
+        if (!ouvert) {
+          const p = j > 0 && TIERS[i - 1] >= 0 ? i - 1 : i
+          ctx.moveTo(X[p], Y[p])
+          ouvert = true
+        }
+        ctx.lineTo(X[i], Y[i])
+      }
+    }
+    ctx.globalAlpha = alpha * OPACITES[tiers]
+    ctx.lineWidth = Math.max(1, epaisseur * 0.8)
+    ctx.strokeStyle = c.couleur
+    ctx.stroke()
+  }
   ctx.globalAlpha = alpha
 }

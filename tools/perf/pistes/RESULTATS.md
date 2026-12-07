@@ -147,3 +147,16 @@ Aucun style ne reste sur l'effet générique (`test/pose-grille-dessinee.test.js
 ## Les décalages au repos du Verre et de la Gemme (relevés de BS94), non repris
 
 La consigne de BS97 les laisse de côté (ne pas chercher la cause dans cette tâche) : rien n'a été cherché ni changé. Mesure, pour qui voudra les reprendre : `CAPTURE=<dossier> INSTANTS="repos:0"` dans `pose-rendu-pose.mjs`, avec et sans `GRILLE=1`, puis `python diff-captures.py`.
+
+# BS99 : la Laine se détricote (grille dessinée)
+
+L'effacement de la Laine ne suit plus son CSS : le tricot se défait couche par couche (`RANGS = 10`, deux couches par rang de mailles du dessin), du haut vers le bas pour une ligne (de la gauche vers la droite pour une colonne), chaque couche maille par maille le long de la ligne ; ce qui reste de la case est le dessin du repos rogné. Chaque maille défaite devient du fil, qui file en arrière du défaire en ondulant, monte et s'éteint en trois tiers de vie. Réglages : `BALAYAGE`, `ETALEMENT`, `VIE` dans `src/pose/effet-laine.js`. Captures : `captures/bs99-laine-ligne.png` (la ligne aux instants 100, 320, 540, 760, 980 et 1200 ms de l'effacement) et `bs99-laine-colonne.png` (320, 540, 760 ms).
+
+Coût, même banc que BS96 (`GRILLE=1 RATE=6`, 412x800, niveau 1), plus longue image / médiane en ms, avant (BS96, 5 essais) puis après (7 essais) ; le bruit d'une mesure est d'environ ± 50 ms :
+
+| Scénario | Avant | Après |
+| --- | --- | --- |
+| 1 ligne | 133/100 | 133/83 |
+| 4 lignes | 200/150 | 183/167 |
+
+Le fil est tracé d'un seul tracé par tiers de vie et par case (trois), sans brin clair au cœur : avec, la médiane à 4 lignes montait à 250. Pas de nouveau calage. L'ancien rendu (case d'essai éteinte, animation CSS du DOM) n'est pas refait : un fil ondulé qui part demande des éléments en plus, et c'est précisément ce que le canvas évite.
